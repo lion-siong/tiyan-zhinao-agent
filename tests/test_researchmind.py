@@ -966,11 +966,8 @@ def test_literature_collector_rejects_empty_query_without_network() -> None:
         collector.search("   ")
 
 
-def test_all_researchmind_pages_load_without_exception() -> None:
-    from streamlit.testing.v1 import AppTest
-
-    app_path = PROJECT_ROOT / "app.py"
-    test_app = AppTest.from_file(app_path, default_timeout=60).run()
+def test_all_researchmind_pages_load_without_exception(signed_in_app) -> None:
+    test_app = signed_in_app
 
     for page in RESEARCHMIND_PAGES:
         test_app.session_state["navigation"] = page

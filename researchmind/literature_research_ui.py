@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
@@ -34,9 +35,8 @@ def get_multi_source_retriever() -> MultiSourceRetriever:
     return MultiSourceRetriever(settings)
 
 
-@st.cache_resource
 def get_literature_research_agent() -> LiteratureResearchAgent:
-    """复用 Function Calling Agent、模型服务与统一多源检索器。"""
+    """每次运行创建 Agent，复用多源检索器的缓存和限速。"""
 
     return LiteratureResearchAgent(
         settings,
@@ -98,7 +98,7 @@ def _render_public_search() -> None:
     if settings.llm_configured:
         st.caption(
             f"模型：{settings.openai_model}。Agent 会先优化检索词，"
-            "再调用 semantic_scholar_search 获取真实结果。"
+            "再通过一个检索工具调用五类数据源，最后筛选公开摘要。"
         )
     else:
         st.warning(
@@ -128,6 +128,7 @@ def _render_public_search() -> None:
         )
 
     if submitted:
+        st.session_state.pop("public_literature_result", None)
         if not research_question.strip():
             st.error("请输入具体研究问题。")
         else:
@@ -351,8 +352,8 @@ def _render_user_paper_rag() -> None:
     """渲染仅处理用户上传 PDF 的本地 Chroma RAG 工作区。"""
 
     st.info(
-        "版权与隐私边界：此工作区只读取你主动上传的 PDF，并在本机 "
-        "data/user_papers/ 中按内容哈希隔离保存；公开检索元数据不会写入这里。"
+        "用户论文保存在本机 data/user_papers/，供此应用实例的所有会话访问。"
+        "启用模型筛选时，检索到的原文片段会发送给已配置的模型服务。"
     )
     service = get_user_paper_rag_service()
     _render_user_paper_upload(service)
@@ -366,13 +367,28 @@ def _render_user_paper_rag() -> None:
 
     paper_keys = tuple(record.paper_key for record in records)
     records_by_key = {record.paper_key: record for record in records}
+    name_counts = Counter(record.file_name.casefold() for record in records)
+    latest_versions: dict[str, int] = {}
+    for record in records:
+        if record.arxiv_id:
+            latest_versions[record.arxiv_id] = max(latest_versions.get(record.arxiv_id, 0), record.arxiv_version)
     selected_keys = st.multiselect(
         "选择参与问答的用户论文",
         options=paper_keys,
-        default=paper_keys,
-        format_func=lambda key: records_by_key[key].file_name,
+        default=[record.paper_key for record in records
+                 if not record.arxiv_id or record.arxiv_version == latest_versions[record.arxiv_id]],
+        format_func=lambda key: (
+            f"{records_by_key[key].file_name} [arXiv:{records_by_key[key].arxiv_id}v{records_by_key[key].arxiv_version}]"
+            if records_by_key[key].arxiv_version else
+            f"{records_by_key[key].file_name} [{key[:12]}]"
+            if name_counts[records_by_key[key].file_name.casefold()] > 1
+            else records_by_key[key].file_name
+        ),
         key="user_paper_question_scope",
     )
+    selected_ids = [records_by_key[key].arxiv_id for key in selected_keys if records_by_key[key].arxiv_id]
+    if len(selected_ids) != len(set(selected_ids)):
+        st.warning("问答范围含同一篇 arXiv 论文的多个文件，请按引用中的版本号核对。")
     if not selected_keys:
         st.caption("请至少选择一篇论文后再提问。")
         return
@@ -380,11 +396,11 @@ def _render_user_paper_rag() -> None:
     if settings.llm_configured:
         answer_mode = st.segmented_control(
             "回答模式",
-            ("原文证据摘录", "大模型基于原文回答"),
+            ("原文证据摘录", "大模型筛选原文证据"),
             default="原文证据摘录",
             key="user_paper_answer_mode",
         )
-        use_llm = answer_mode == "大模型基于原文回答"
+        use_llm = answer_mode == "大模型筛选原文证据"
     else:
         use_llm = False
         st.caption("未配置 API Key，当前只展示检索到的原文证据。")
@@ -416,7 +432,9 @@ def _render_user_paper_rag() -> None:
             icon=":material/manage_search:",
         )
 
+    request_key = (tuple(selected_keys), question.strip(), top_k, use_llm, retrieval_mode)
     if asked:
+        st.session_state.pop("user_paper_rag_answer", None)
         if not question.strip():
             st.error("问题不能为空。")
         else:
@@ -439,10 +457,10 @@ def _render_user_paper_rag() -> None:
             except (UserPaperRAGError, VectorStoreError, OSError) as exc:
                 st.error(f"用户论文问答未完成：{exc}")
             else:
-                st.session_state["user_paper_rag_answer"] = answer
+                st.session_state["user_paper_rag_answer"] = (request_key, answer)
 
-    answer = st.session_state.get("user_paper_rag_answer")
-    if isinstance(answer, EvidenceAnswer):
+    answered_key, answer = st.session_state.get("user_paper_rag_answer", (None, None))
+    if answered_key == request_key and isinstance(answer, EvidenceAnswer):
         _render_user_paper_answer(answer)
 
 
@@ -467,6 +485,7 @@ def _render_user_paper_upload(service: UserPaperRAGService) -> None:
     st.caption(
         "　".join(uploaded_file.name for uploaded_file in uploaded_files)
     )
+    long_document = st.checkbox("长文档模式（至少允许 40 MB、700 页）", key="user_paper_long_document")
     if st.button(
         "解析并建立本地索引",
         type="primary",
@@ -485,6 +504,7 @@ def _render_user_paper_upload(service: UserPaperRAGService) -> None:
                         uploaded_file.name,
                         uploaded_file.getvalue(),
                         sync_vector=False,
+                        long_document=long_document,
                     )
                 except (UserPaperRAGError, OSError, ValueError) as exc:
                     messages.append(("error", f"{uploaded_file.name}：{exc}"))
@@ -548,6 +568,7 @@ def _render_user_paper_library(
         {
             "文件名": record.file_name,
             "页数": record.page_count,
+            "arXiv 版本": f"{record.arxiv_id}v{record.arxiv_version}" if record.arxiv_version else "",
             "证据片段": record.chunk_count,
             "导入时间": record.created_at,
         }

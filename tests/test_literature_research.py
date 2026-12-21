@@ -31,9 +31,6 @@ from tools.semantic_scholar import (
 )
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-
-
 def _paper(
     *,
     title: str = "Exercise behavior and physical fitness",
@@ -244,7 +241,7 @@ class _FunctionCallingLLM:
             }
         return {
             "role": "assistant",
-            "content": "研究现状：现有元数据显示该主题受到关注 [P1]。",
+            "content": json.dumps({"papers": [1]}),
         }
 
 
@@ -278,7 +275,7 @@ def test_agent_optimizes_query_then_calls_tool_and_writes_review() -> None:
         message.get("role") == "tool"
         for message in llm.calls[1]["messages"]
     )
-    assert result.mode == "大模型综述（公开元数据）"
+    assert result.mode == "模型筛选 · 公开摘要原文"
     assert result.references
 
 
@@ -506,7 +503,7 @@ class _FailingUserVectorStore:
 
     collection_name = USER_PAPER_COLLECTION_NAME
 
-    def search(self, question: str, *, top_k: int):
+    def search(self, question: str, *, top_k: int, chunk_ids=None):
         raise VectorStoreError("fake vector model unavailable")
 
 
@@ -551,11 +548,8 @@ def test_user_pdf_rag_delete_removes_stored_files(tmp_path: Path) -> None:
     service.close()
 
 
-def test_literature_research_page_loads_without_network_request() -> None:
-    from streamlit.testing.v1 import AppTest
-
-    app_path = PROJECT_ROOT / "app.py"
-    test_app = AppTest.from_file(app_path, default_timeout=60).run()
+def test_literature_research_page_loads_without_network_request(signed_in_app) -> None:
+    test_app = signed_in_app
     test_app.session_state["navigation"] = "智能文献研究"
     test_app.run()
 
@@ -566,11 +560,8 @@ def test_literature_research_page_loads_without_network_request() -> None:
     )
 
 
-def test_literature_research_page_switches_to_user_pdf_rag() -> None:
-    from streamlit.testing.v1 import AppTest
-
-    app_path = PROJECT_ROOT / "app.py"
-    test_app = AppTest.from_file(app_path, default_timeout=60).run()
+def test_literature_research_page_switches_to_user_pdf_rag(signed_in_app) -> None:
+    test_app = signed_in_app
     test_app.session_state["navigation"] = "智能文献研究"
     test_app.run()
     test_app.segmented_control(
@@ -579,6 +570,6 @@ def test_literature_research_page_switches_to_user_pdf_rag() -> None:
 
     assert not test_app.exception
     assert any(
-        "只读取你主动上传的 PDF" in item.value
+        "此应用实例的所有会话" in item.value
         for item in test_app.info
     )

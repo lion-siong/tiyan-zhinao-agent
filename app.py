@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import importlib.metadata
 import json
 from collections.abc import Callable, Iterable
@@ -18,6 +20,8 @@ import streamlit as st
 
 from agents.planner import ResearchPlannerAgent, SIMULATION_NOTICE
 from config import settings
+from researchmind.academic_workflow_ui import render_academic_workflow
+from researchmind.evidence_graph_ui import render_evidence_graph
 from researchmind.ui import (
     RESEARCHMIND_PAGE_ALIASES,
     RESEARCHMIND_PAGES,
@@ -25,6 +29,9 @@ from researchmind.ui import (
     render_researchmind_page,
 )
 from researchmind.literature_research_ui import render_literature_research
+from researchmind.login_ui import render_login
+from researchmind.writing_ui import render_writing
+from researchmind.research_cycle_ui import render_research_cycle
 from researchmind.workbench import render_workbench
 from services.llm_service import LLMResponse, LLMService
 from services.rag_service import (
@@ -71,7 +78,9 @@ from tools.pdf_reader import extract_pdf_text
 PAGES = (
     "首页",
     "科研工作台",
+    "科研知识闭环",
     "智能科研问答",
+    "论文写作",
     "科研选题",
     "文献阅读",
     "智能文献研究",
@@ -85,77 +94,84 @@ PAGES = (
 MODULE_CARDS = (
     (
         "科研工作台",
-        "把研究问题、检索策略、真实证据、研究设计和数据分析连成可检查的工作流。",
+        "从研究问题出发，制定检索策略和数据分析计划。",
         "工作流",
         "科研工作台",
         ":material/space_dashboard:",
     ),
     (
         "科研选题",
-        "从研究方向生成结构化选题模板，明确背景、问题、对象与价值。",
+        "明确研究对象、核心问题和选题价值。",
         "规划",
         "科研选题",
         ":material/lightbulb:",
     ),
     (
         "文献阅读",
-        "读取 PDF 文本并展示提取结果，为后续证据整理与 RAG 做准备。",
+        "提取 PDF 正文，按页查看论文内容。",
         "证据",
         "文献阅读",
         ":material/document_scanner:",
     ),
     (
         "智能文献研究",
-        "用 Function Calling 检索公开论文，并在用户上传的 PDF 中做本地 RAG。",
+        "检索公开论文，向上传的 PDF 提问。",
         "研究",
         "智能文献研究",
         ":material/travel_explore:",
     ),
     (
         "文献证据问答",
-        "结合关键词与本地语义检索真实 PDF 原文，保留文件名和页码。",
+        "根据原文回答问题，定位文件名和页码。",
         "溯源",
         "文献证据问答",
         ":material/manage_search:",
     ),
     (
         "文献框架",
-        "把新论文自动归入九个研究维度，保留原文页码并持续更新框架。",
+        "按九个研究维度归类论文，查看原文依据。",
         "框架",
         "文献框架",
         ":material/account_tree:",
     ),
     (
         "数据分析",
-        "读取 CSV/XLSX，检查数据规模和缺失情况，计算基础描述统计。",
+        "导入 CSV 或 Excel，检查缺失值并生成描述统计。",
         "数据",
         "数据分析",
         ":material/table_chart:",
     ),
     (
         "智能科研问答",
-        "提供科研方法问答；未配置密钥时使用明确标注的模拟回答。",
+        "咨询研究设计与统计方法，分节起草学术论文。",
         "问答",
         "智能科研问答",
         ":material/forum:",
     ),
     (
+        "论文写作",
+        "按主题或论点起草论文，校对语法、互译中英文。",
+        "写作",
+        "论文写作",
+        ":material/edit_note:",
+    ),
+    (
         "系统状态",
-        "检查模型配置、依赖与项目目录，区分真实接口和模拟能力。",
+        "查看模型配置、依赖与项目目录。",
         "运行",
         "系统状态",
         ":material/monitor_heart:",
     ),
     (
         "ResearchMind 学术引擎",
-        "进入领域管理，继续使用文献采集、论文阅读、知识图谱和学习测评。",
+        "管理研究领域，探索文献关系和知识图谱。",
         "研究",
         "学术领域管理",
         ":material/hub:",
     ),
     (
         "个性化学习",
-        "查看答题记录、五维掌握度、薄弱知识点和下一轮复习建议。",
+        "查看答题记录、知识掌握度与复习建议。",
         "学习",
         "学习成长报告",
         ":material/school:",
@@ -217,9 +233,11 @@ THEME_PALETTES: dict[str, dict[str, str]] = {
 
 # 页面助手的回答范围会随当前功能变化，避免所有页面都给出同一套泛化答案。
 PAGE_ASSISTANT_CONTEXTS: dict[str, str] = {
+    "科研知识闭环": "把收件交给 AI 整理，沉淀到 Obsidian，并从成果复盘回流研究待办。",
     "首页": "介绍系统功能、科研工作流程，以及用户下一步应该进入哪个功能。",
     "科研工作台": "拆解研究问题、制定检索策略、选择研究设计、规划数据分析并检查证据链。",
     "智能科研问答": "解答研究设计、统计方法、论文写作和科研规范问题。",
+    "论文写作": "输入主题或核心论点生成初稿，也可以粘贴文稿进行纠错和翻译。",
     "科研选题": "从研究方向形成研究背景、研究问题、研究对象、变量、研究价值和可行性分析。",
     "文献阅读": "说明 PDF 上传、文本提取、结构化阅读和异常文件的处理方式。",
     "智能文献研究": "使用 Semantic Scholar 与 arXiv 检索真实论文元数据，整理综述和 GB/T 7714 引用。",
@@ -233,7 +251,7 @@ PAGE_ASSISTANT_CONTEXTS: dict[str, str] = {
     "论文智能阅读": "解释论文目的、对象、方法、结果、结论和局限性的结构化提取。",
     "学术观点对比": "比较不同论文的观点、样本、研究设计、测量指标和统计方法。",
     "学术分歧分析": "识别学术共识、争议、证据强度和研究空白，并保留原文来源。",
-    "知识图谱": "解释领域概念、理论关系、研究主题、研究方向、变量和证据之间的结构化联系。",
+    "知识框架": "按研究主题、方向、变量和原文证据组织论文，并支持同步至 Obsidian。",
     "知识图谱总结": "解释研究主题、学术共识、争议、研究局限、空白、创新方向及原文证据追溯。",
     "AI 学习测评": "根据知识库生成题目、说明评分标准并组织当前测试。",
     "错题本": "分析错题原因、关联薄弱知识点并推荐复习材料。",
@@ -970,6 +988,10 @@ def inject_styles() -> None:
             padding-top: 2.2rem;
             padding-bottom: 2rem;
         }
+        .stApp:has([data-testid="stExpandSidebarButton"]) .block-container {
+            max-width: 100%;
+            padding-inline: clamp(1rem, 3vw, 3rem);
+        }
         h1,
         h2,
         h3,
@@ -984,10 +1006,15 @@ def inject_styles() -> None:
             color: var(--muted);
         }
         [data-testid="stSidebar"] {
-            min-width: 264px;
-            max-width: 264px;
             background: #071024;
             border-right: 1px solid #16243e;
+        }
+        [data-testid="stSidebar"]:has([data-testid="stSidebarCollapseButton"]) {
+            min-width: 264px;
+            max-width: 264px;
+        }
+        [data-testid="stSidebarCollapseButton"] {
+            visibility: visible;
         }
         [data-testid="stSidebar"] [data-testid="stSidebarContent"] {
             padding-top: 0.95rem;
@@ -2428,29 +2455,17 @@ def render_sidebar() -> str:
             THEME_SWITCHER_HTML,
             unsafe_allow_javascript=True,
         )
+        st.button(
+            "退出登录", icon=":material/logout:", width="stretch",
+            on_click=st.session_state.clear,
+        )
     return page
 
 
-def render_hero(snapshot: HomeResearchSnapshot) -> None:
-    """渲染首页顶部的科研工作台标题与运行状态。"""
-
-    hero_status = "模型已配置" if settings.llm_configured else "本地模拟模式"
-    st.html(
-        f"""
-        <header class="rm-page-head">
-            <div class="rm-page-copy">
-                <div class="rm-kicker">SPORTS RESEARCH INTELLIGENCE</div>
-                <h1>{escape(settings.app_name)}</h1>
-                <p>从研究问题、真实论文证据到数据分析和学习反馈，
-                组织成一条可以验证和追溯的科研路径。</p>
-            </div>
-            <div class="rm-head-status">
-                <span class="rm-status-dot"></span>
-                <span>{hero_status}</span>
-            </div>
-        </header>
-        """
-    )
+@st.cache_data(show_spinner=False)
+def _home_photo() -> str:
+    photo = Path(__file__).resolve().parent / "assets" / "home-sports.webp"
+    return base64.b64encode(photo.read_bytes()).decode("ascii")
 
 
 def render_home_quick_nav(
@@ -2478,37 +2493,26 @@ def render_home_quick_nav(
 
 
 def render_home_task_form() -> tuple[bool, str]:
-    """渲染参考图风格的科研任务输入区。"""
+    """渲染首页科研任务输入区。"""
 
-    st.markdown(
-        """
-        <div class="rm-command-heading">
-            <span>AI RESEARCH COMMAND</span>
-            <small>输入问题后进入可追溯的科研工作流</small>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
     with st.container(key="home_task_station"):
+        st.html('<h2 class="sports-heading">发起研究</h2>')
         with st.form("home_task_form", border=False):
             task = st.text_area(
                 "科研任务",
-                placeholder=(
-                    "分析研究方法与核心结论，例如：研究青少年体育锻炼干预"
-                    "与体质健康水平的关系，并制定数据分析计划"
-                ),
+                placeholder="例如，每周参加几次体育锻炼，能改善青少年的心肺耐力？",
                 label_visibility="collapsed",
                 height=106,
                 key="home_task_input",
             )
-            button_spacer, button_column = st.columns(
-                [3.2, 1.0],
-                gap="small",
-                vertical_alignment="bottom",
-            )
-            with button_spacer:
-                st.caption("结果会保留论文文件、原文页码和真实分析数据")
-            with button_column:
+            steps, submit = st.columns([2.6, 1], gap="small", vertical_alignment="center")
+            with steps:
+                path = "".join(
+                    f'<span title="{escape(description)}">{escape(title)}</span>'
+                    for _, title, description in HOME_WORKFLOW_STEPS
+                )
+                st.html(f'<div class="sports-path">{path}</div>')
+            with submit:
                 submitted = st.form_submit_button(
                     "启动 AI 研究",
                     type="primary",
@@ -2519,109 +2523,20 @@ def render_home_task_form() -> tuple[bool, str]:
 
 
 def render_home_paper_scope(snapshot: HomeResearchSnapshot) -> None:
-    """渲染首页右侧的真实论文范围卡片。"""
+    """展示当前本地知识库的索引范围。"""
 
-    source_items = "".join(
-        f"""
-        <div class="rm-scope-item">
-            <span class="rm-source-mark"></span>
-            <span>{escape(title)}</span>
-        </div>
-        """
-        for title in snapshot.source_titles
-    )
-    if not source_items:
-        source_items = (
-            '<div class="rm-scope-empty">当前尚未导入论文，'
-            "可从文献采集开始。</div>"
-        )
+    titles = "".join(f"<div>{escape(title)}</div>" for title in snapshot.source_titles)
     st.html(
         f"""
-        <aside class="rm-scope-card">
-            <div class="rm-panel-head">
-                <span>PAPER SCOPE</span>
-                <strong>{snapshot.papers}</strong>
+        <aside class="sports-library">
+            <h2 class="sports-heading">我的论文库</h2>
+            <div class="sports-domain">{escape(snapshot.domain_name)}</div>
+            <div class="sports-numbers">
+                <div><b>{snapshot.papers:,}</b>已索引论文</div>
+                <div><b>{snapshot.evidence:,}</b>证据片段</div>
             </div>
-            <div class="rm-scope-domain">{escape(snapshot.domain_name)}</div>
-            <div class="rm-scope-list">{source_items}</div>
-            <div class="rm-scope-foot">
-                <span>{snapshot.evidence} 条证据片段</span>
-                <span>LOCAL INDEX</span>
-            </div>
+            <div class="sports-paper-list">{titles or "从文献采集开始，添加第一篇论文。"}</div>
         </aside>
-        """
-    )
-
-
-def render_home_research_panel(snapshot: HomeResearchSnapshot) -> None:
-    """渲染参考图风格的研究工作流与来源引用面板。"""
-
-    workflow_html = "".join(
-        f"""
-        <div class="rm-step">
-            <span class="rm-step-index">{index}</span>
-            <div>
-                <strong>{escape(title)}</strong>
-                <p>{escape(description)}</p>
-            </div>
-        </div>
-        """
-        for index, title, description in HOME_WORKFLOW_STEPS
-    )
-    source_titles = snapshot.source_titles or ("尚未导入论文",)
-    source_cards = "".join(
-        f"""
-        <article class="rm-citation-card">
-            <div class="rm-source-top">
-                <span>SR-{index:02d}</span>
-                <span>{"PDF" if snapshot.source_titles else "EMPTY"}</span>
-            </div>
-            <strong>{escape(title)}</strong>
-            <p>来自当前本地论文索引，可在文献证据问答中追踪原文和页码。</p>
-        </article>
-        """
-        for index, title in enumerate(source_titles, start=1)
-    )
-    database_label = (
-        "学习数据库已连接"
-        if snapshot.questions is not None
-        else "学习数据库待连接"
-    )
-    st.html(
-        f"""
-        <section class="rm-research-grid">
-            <article class="rm-synthesis-panel">
-                <div class="rm-synthesis-head">
-                    <div class="rm-synthesis-icon">AI</div>
-                    <div>
-                        <div class="rm-panel-title">AI SYNTHESIS</div>
-                        <div class="rm-meta-row">
-                            <span>{database_label}</span>
-                            <span>{snapshot.papers} papers</span>
-                            <span>{snapshot.evidence} chunks</span>
-                            <span class="rm-live-chip">LOCAL</span>
-                        </div>
-                    </div>
-                </div>
-                <div class="rm-synthesis-body">
-                    <div class="rm-synthesis-label">RESEARCH PATH</div>
-                    <h2>从研究问题到可验证证据</h2>
-                    <p>每个阶段都保留输入、工具结果和证据来源，避免把模拟内容
-                    当成真实科研结论。</p>
-                    <div class="rm-step-grid">{workflow_html}</div>
-                </div>
-            </article>
-            <aside class="rm-citations-panel">
-                <div class="rm-panel-head">
-                    <span>SOURCE CITATIONS</span>
-                    <strong>{snapshot.papers}</strong>
-                </div>
-                <div class="rm-citation-list">{source_cards}</div>
-                <div class="rm-citation-note">
-                    引用卡片只展示本地索引中的真实论文标题。
-                </div>
-            </aside>
-        </section>
         """
     )
 
@@ -2629,66 +2544,36 @@ def render_home_research_panel(snapshot: HomeResearchSnapshot) -> None:
 def render_module_overview(request_navigation: Callable[[str], None]) -> None:
     """展示可进入对应页面的功能模块卡片。"""
 
-    st.markdown(
-        """
-        <div class="module-heading">
-            <div>
-                <div class="section-label">RESEARCH CAPABILITY MATRIX</div>
-                <h2>科研能力矩阵</h2>
-            </div>
-            <p>从研究规划到学习反馈，十个真实功能入口。</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    module_pairs = [
-        MODULE_CARDS[index : index + 2]
-        for index in range(0, len(MODULE_CARDS), 2)
-    ]
-    card_index = 0
-    for module_pair in module_pairs:
-        columns = st.columns(2, gap="small")
-        for column, module in zip(columns, module_pair, strict=False):
-            title, description, tag, target_page, icon = module
-            with column:
+    st.html('<h2 class="sports-heading sports-tools">科研工具</h2>')
+    for start in range(0, len(MODULE_CARDS), 3):
+        columns = st.columns(3, gap="small")
+        for index, module in enumerate(MODULE_CARDS[start : start + 3], start=start):
+            title, description, _, target_page, icon = module
+            with columns[index - start]:
                 with st.container(
-                    border=True,
-                    height="stretch",
-                    key=f"module_panel_{card_index}",
-                    gap=6,
+                    border=True, height="stretch", key=f"module_panel_{index}", gap=6,
                 ):
-                    st.markdown(
-                        f"""
-                        <div class="module-overline">
-                            <span class="module-index">C{card_index + 1:02d}</span>
-                            <span class="module-tag">{tag}</span>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
                     if st.button(
                         title,
-                        key=f"module_card_{card_index}",
+                        key=f"module_card_{index}",
                         icon=icon,
                         width="stretch",
                         help=f"进入“{target_page}”页面",
                     ):
                         request_navigation(target_page)
-                    st.markdown(
-                        f'<div class="module-text">{description}</div>',
-                        unsafe_allow_html=True,
-                    )
-            card_index += 1
+                    st.html(f'<div class="module-text">{escape(description)}</div>')
 
 
 def render_home(request_navigation: Callable[[str], None]) -> None:
     snapshot = get_home_research_snapshot()
-    render_hero(snapshot)
-    render_home_quick_nav(request_navigation)
-    st.space("small")
+    template = Path(__file__).resolve().parent / "assets" / "home.html"
+    showcase = template.read_text(encoding="utf-8").replace("__PHOTO__", _home_photo())
+    st.html(showcase, unsafe_allow_javascript=True)
+    with st.container(key="home_shortcuts"):
+        render_home_quick_nav(request_navigation)
 
     command_column, scope_column = st.columns(
-        [2.55, 0.9],
+        [2.05, 1],
         gap="medium",
         vertical_alignment="top",
     )
@@ -2705,9 +2590,6 @@ def render_home(request_navigation: Callable[[str], None]) -> None:
             st.session_state["workbench_prefill"] = clean_task
             request_navigation("科研工作台")
 
-    st.space(8)
-    render_home_research_panel(snapshot)
-    st.space(12)
     render_module_overview(request_navigation)
 
 
@@ -2719,19 +2601,22 @@ def render_question_answer() -> None:
     st.write("围绕研究设计、统计方法、论文写作和科研规范提出问题。")
 
     service = get_llm_service()
+    if st.toggle("学术论文辅助", key="qa_academic_mode"):
+        render_academic_workflow(service)
+        return
     if not service.is_configured:
         st.info(
             "当前未配置 OPENAI_API_KEY，系统会使用本地模拟模板。"
             "模拟回答不会提供真实文献引用或统计结论。"
         )
-        use_real_model = False
+        allow_simulation = True
     else:
         selected_mode = st.radio(
             "回答模式",
-            ("模拟回答", "调用已配置大模型"),
+            ("调用已配置大模型", "模型失败时使用模拟模板"),
             horizontal=True,
         )
-        use_real_model = selected_mode == "调用已配置大模型"
+        allow_simulation = selected_mode == "模型失败时使用模拟模板"
         st.caption(service.status_text())
 
     history: list[dict[str, str]] = st.session_state.setdefault("qa_history", [])
@@ -2755,7 +2640,7 @@ def render_question_answer() -> None:
             st.error("请输入科研问题。")
         else:
             with st.spinner("正在整理回答..."):
-                response = _safe_answer(service, clean_question, not use_real_model)
+                response = _safe_answer(service, clean_question, allow_simulation)
             history.append({"role": "user", "content": clean_question})
             if response.success:
                 history.append(
@@ -2875,6 +2760,7 @@ def render_pdf_reader() -> None:
 
     uploaded = st.file_uploader("选择 PDF 文件", type=["pdf"])
     if uploaded is None:
+        st.session_state.pop("pdf_extraction", None)
         st.caption(f"单个文件上限：{settings.max_pdf_size_mb} MB。")
         return
 
@@ -2884,21 +2770,21 @@ def render_pdf_reader() -> None:
         st.error(f"文件超过 {settings.max_pdf_size_mb} MB 限制，请压缩后重试。")
         return
 
+    long_document = st.checkbox("长文档模式（至少允许 700 页、200 万字符）")
+    upload_key = (uploaded.name, hashlib.sha256(file_bytes).hexdigest(), long_document)
+    if st.session_state.get("pdf_extraction", (None, None))[0] != upload_key:
+        st.session_state.pop("pdf_extraction", None)
     st.caption(f"文件：{uploaded.name}　|　大小：{len(file_bytes) / 1024:.1f} KB")
     if st.button("开始提取文本", type="primary"):
         with st.spinner("正在解析 PDF..."):
             result = extract_pdf_text(
                 file_bytes,
-                max_pages=settings.max_pdf_pages,
-                max_chars=settings.max_pdf_chars,
+                max_pages=max(settings.max_pdf_pages, 700) if long_document else settings.max_pdf_pages,
+                max_chars=max(settings.max_pdf_chars, 2_000_000) if long_document else settings.max_pdf_chars,
             )
-        st.session_state["pdf_result"] = result
-        st.session_state["pdf_result_name"] = uploaded.name
+        st.session_state["pdf_extraction"] = (upload_key, result)
 
-    if st.session_state.get("pdf_result_name") != uploaded.name:
-        return
-
-    result = st.session_state.get("pdf_result")
+    _, result = st.session_state.get("pdf_extraction", (None, None))
     if result is None:
         return
     if not result.success:
@@ -2965,6 +2851,8 @@ def render_literature_framework() -> None:
     except Exception as exc:
         st.error(f"加载文献框架时出现未预期错误：{exc}")
         return
+
+    render_evidence_graph(settings, bundle, framework)
 
     metric_columns = st.columns(4)
     metric_columns[0].metric("已纳入论文", f"{framework.documents_count} 篇")
@@ -3315,8 +3203,9 @@ def render_evidence_qa() -> None:
                 st.caption(
                     "　".join(uploaded_file.name for uploaded_file in uploaded_files)
                 )
+                long_document = st.checkbox("长文档模式（至少允许 700 页、200 万字符）", key="evidence_long_document")
                 if st.button("建立临时证据库", type="primary"):
-                    _build_evidence_index(uploaded_files)
+                    _build_evidence_index(uploaded_files, long_document=long_document)
 
     index = st.session_state.get("evidence_index")
     if not isinstance(index, (LocalEvidenceIndex, HybridEvidenceIndex)):
@@ -3398,11 +3287,11 @@ def render_evidence_qa() -> None:
     if service.is_configured:
         selected_mode = st.radio(
             "回答模式",
-            ("本地证据摘录", "调用大模型基于证据回答"),
+            ("本地证据摘录", "调用大模型筛选原文证据"),
             horizontal=True,
             key="evidence_answer_mode",
         )
-        use_llm = selected_mode == "调用大模型基于证据回答"
+        use_llm = selected_mode == "调用大模型筛选原文证据"
     else:
         use_llm = False
         st.caption("未配置 API Key，当前仅可使用本地证据摘录。")
@@ -3448,7 +3337,9 @@ def render_evidence_qa() -> None:
             retrieval_mode = "bm25"
         asked = st.form_submit_button("检索并回答", type="primary")
 
+    request_key = (question.strip(), top_k, use_llm, retrieval_mode)
     if asked:
+        st.session_state.pop("evidence_answer", None)
         try:
             with st.spinner("正在检索原文证据..."):
                 answer = EvidenceRAGService(index, service).answer_question(
@@ -3460,10 +3351,10 @@ def render_evidence_qa() -> None:
         except Exception as exc:
             st.error(f"证据检索失败：{exc}")
         else:
-            st.session_state["evidence_answer"] = answer
+            st.session_state["evidence_answer"] = (request_key, answer)
 
-    answer = st.session_state.get("evidence_answer")
-    if answer is not None:
+    answered_key, answer = st.session_state.get("evidence_answer", (None, None))
+    if answered_key == request_key:
         st.divider()
         st.subheader("回答")
         if answer.success:
@@ -3481,7 +3372,7 @@ def render_evidence_qa() -> None:
                     document.file_name: document
                     for document in bundle.documents
                 }
-                if bundle is not None
+                if bundle is not None and isinstance(index, HybridEvidenceIndex)
                 else {}
             )
             for evidence_index, item in enumerate(answer.evidence, start=1):
@@ -3538,13 +3429,14 @@ def _set_evidence_index(
     st.session_state.pop("evidence_answer", None)
 
 
-def _build_evidence_index(uploaded_files) -> None:
+def _build_evidence_index(uploaded_files, *, long_document: bool = False) -> None:
     """解析上传文件、切分证据并保存到当前浏览器会话。"""
 
     chunks = []
     warnings: list[str] = []
     successful_documents = 0
-    max_bytes = settings.max_pdf_size_mb * 1024 * 1024
+    max_mb = max(settings.max_pdf_size_mb, 40) if long_document else settings.max_pdf_size_mb
+    max_bytes = max_mb * 1024 * 1024
 
     for uploaded_file in uploaded_files:
         file_bytes = uploaded_file.getvalue()
@@ -3553,21 +3445,22 @@ def _build_evidence_index(uploaded_files) -> None:
             continue
         if len(file_bytes) > max_bytes:
             warnings.append(
-                f"{uploaded_file.name}：超过 {settings.max_pdf_size_mb} MB，已跳过。"
+                f"{uploaded_file.name}：超过 {max_mb} MB，已跳过。"
             )
             continue
 
         result = extract_pdf_text(
             file_bytes,
-            max_pages=settings.max_pdf_pages,
-            max_chars=settings.max_pdf_chars,
+            max_pages=max(settings.max_pdf_pages, 700) if long_document else settings.max_pdf_pages,
+            max_chars=max(settings.max_pdf_chars, 2_000_000) if long_document else settings.max_pdf_chars,
+            use_ocr=True,
         )
         if not result.success:
             warnings.append(f"{uploaded_file.name}：{result.message}")
             continue
         if not result.pages:
             warnings.append(
-                f"{uploaded_file.name}：没有可检索文本，可能是扫描版 PDF。"
+                f"{uploaded_file.name}：{result.message}"
             )
             continue
 
@@ -3583,13 +3476,17 @@ def _build_evidence_index(uploaded_files) -> None:
 
         chunks.extend(document_chunks)
         successful_documents += 1
+        if result.ocr_pages:
+            warnings.append(f"{uploaded_file.name}：离线 OCR 识别 {len(result.ocr_pages)} 页，引用前请核对原页。")
+        if "OCR 不可用" in result.message:
+            warnings.append(f"{uploaded_file.name}：{result.message}")
         if result.truncated:
             warnings.append(
                 f"{uploaded_file.name}：内容较长，已按系统限制截取部分页面或文字。"
             )
 
     if not chunks:
-        st.error("没有可建立的证据片段。请检查 PDF 是否为可复制文本文件。")
+        st.error("没有可建立的证据片段，请查看下方解析结果。")
         for warning in warnings:
             st.warning(warning)
         return
@@ -3947,6 +3844,9 @@ def main() -> None:
         layout="wide",
         initial_sidebar_state="auto",
     )
+    if not st.session_state.get("signed_in_user"):
+        render_login()
+        return
     inject_styles()
     page = render_sidebar()
 
@@ -3956,6 +3856,10 @@ def main() -> None:
         render_workbench(get_researchmind_workflow(), request_navigation)
     elif page == "智能科研问答":
         render_question_answer()
+    elif page == "论文写作":
+        render_writing(get_llm_service())
+    elif page == "科研知识闭环":
+        render_research_cycle(get_llm_service(), request_navigation)
     elif page == "科研选题":
         render_topic_selection()
     elif page == "文献阅读":

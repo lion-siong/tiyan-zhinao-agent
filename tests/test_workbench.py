@@ -123,11 +123,8 @@ def test_home_module_cards_only_target_existing_pages() -> None:
     assert all(card[3] in PAGES for card in MODULE_CARDS)
 
 
-def test_home_card_opens_workbench() -> None:
-    from streamlit.testing.v1 import AppTest
-
-    app_path = PROJECT_ROOT / "app.py"
-    test_app = AppTest.from_file(app_path, default_timeout=60).run()
+def test_home_card_opens_workbench(signed_in_app) -> None:
+    test_app = signed_in_app
 
     test_app.button(key="module_card_0").click().run()
 
@@ -135,11 +132,8 @@ def test_home_card_opens_workbench() -> None:
     assert test_app.session_state["navigation"] == "科研工作台"
 
 
-def test_workbench_page_accepts_home_prefill_and_searches_safely() -> None:
-    from streamlit.testing.v1 import AppTest
-
-    app_path = PROJECT_ROOT / "app.py"
-    test_app = AppTest.from_file(app_path, default_timeout=60).run()
+def test_workbench_page_accepts_home_prefill_and_searches_safely(signed_in_app) -> None:
+    test_app = signed_in_app
     prefill = "青少年体育锻炼干预与体质健康水平的关系研究"
     test_app.session_state["workbench_prefill"] = prefill
     test_app.session_state["navigation"] = "科研工作台"

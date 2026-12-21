@@ -385,7 +385,15 @@ class PaperReader:
         paper = self.store.get_paper(paper_id)
         if paper is None:
             raise ValueError(f"论文不存在：{paper_id}")
-        raw_evidence = self.store.list_evidence(paper_id)
+        analysis = self.extract(paper, self.store.list_evidence(paper_id))
+        if save:
+            self.store.save_analysis(analysis)
+        return analysis
+
+    @staticmethod
+    def extract(paper: PaperRecord, raw_evidence: tuple[EvidenceRef, ...]) -> PaperAnalysis:
+        """从已加载的证据提取结构字段，无需写入论文库。"""
+        paper_id = paper.paper_id
         evidence = tuple(
             item
             for item in raw_evidence
@@ -397,14 +405,11 @@ class PaperReader:
         )
         abstract_evidence = _paper_abstract_evidence(paper)
         if not evidence and abstract_evidence is None:
-            analysis = PaperAnalysis(
+            return PaperAnalysis(
                 paper_id=paper_id,
                 extraction_mode="本地规则提取",
                 status="证据不足：该论文尚未导入可检索正文。",
             )
-            if save:
-                self.store.save_analysis(analysis)
-            return analysis
 
         fields = {}
         for field, keywords in FIELD_KEYWORDS.items():
@@ -440,7 +445,7 @@ class PaperReader:
             extraction_mode = "本地规则提取，保留可定位全文证据"
         else:
             extraction_mode = "仅基于摘要分析，未读取可检索全文"
-        analysis = PaperAnalysis(
+        return PaperAnalysis(
             paper_id=paper_id,
             purpose=fields["purpose"],
             population=fields["population"],
@@ -467,9 +472,6 @@ class PaperReader:
                 )
             ),
         )
-        if save:
-            self.store.save_analysis(analysis)
-        return analysis
 
     def read_domain(
         self,
@@ -2210,6 +2212,8 @@ def _synthesize_research_question(
 
     if has_conflict:
         status = "存在争议（待审核候选）"
+    elif sum(bool(group) for group in (positive_ids, negative_ids, null_ids, mixed_ids)) > 1:
+        status = "未形成一致结果"
     elif len(positive_ids) >= 2:
         status = "有一致研究发现"
     elif len(negative_ids) >= 2:
@@ -2266,6 +2270,12 @@ def _synthesize_research_question(
         conclusion = (
             f"{len(positive_ids)} 篇相关论文报告与问题假设一致的结果；"
             f"另有 {len(inconclusive_ids)} 篇结果方向无法保守判定。"
+        )
+    elif status == "未形成一致结果":
+        conclusion = (
+            f"{len(positive_ids)} 篇报告正向结果，{len(negative_ids)} 篇报告负向结果，"
+            f"{len(null_ids)} 篇报告未达统计显著，{len(mixed_ids)} 篇报告混合结果。"
+            "应进一步核对指标和研究条件。未达统计显著的结果未计入反方。"
         )
     elif status == "一致未观察到显著差异":
         conclusion = (

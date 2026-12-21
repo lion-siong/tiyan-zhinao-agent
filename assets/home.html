@@ -1,0 +1,389 @@
+<style>
+/* 首页样式随首页组件一起卸载。 */
+.stMainBlockContainer:has(.sports-showcase) {
+    padding: 3.3rem clamp(1rem, 3.5vw, 4rem) 3rem;
+    max-width: 1370px;
+}
+.stApp:has(.sports-showcase) [data-testid="stHeader"] {
+    height: 3rem;
+    border-bottom: none !important;
+}
+.sports-showcase {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    container-type: inline-size;
+    border-radius: 21px;
+    background: #071c37;
+    color: white;
+    box-shadow: 0 8px 24px #10284a12;
+}
+.stApp:has(.sports-showcase) [data-testid="stSidebarContent"] { padding-top: 0; }
+.stApp:has(.sports-showcase) .brand-lockup { margin-top: -10px; }
+.stApp:has(.sports-showcase) .brand-symbol { border-radius: 12px; background: linear-gradient(135deg,#326ef4,#1446bb); }
+.sports-frames {
+    height: clamp(252px, 27cqw, 330px);
+    container-type: size;
+}
+.sports-frame {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    transition: opacity .7s ease;
+}
+.sports-frame[aria-hidden="false"] { opacity: 1; }
+.sports-frame::before {
+    content: "";
+    position: absolute;
+    width: max(100%, 302cqh);
+    aspect-ratio: 3.01;
+    top: 50%;
+    left: 77%;
+    transform: translate(-77%, -50%);
+    background: url("data:image/webp;base64,__PHOTO__") center var(--photo) / 100% auto no-repeat;
+}
+.sports-frame::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg,#031936f5, #051e40c9 30%, #09234045 60%, transparent 83%),
+                linear-gradient(0deg, #03193661, transparent 35%);
+}
+.sports-text {
+    position: relative;
+    top: 42%;
+    transform: translateY(-50%);
+    z-index: 1;
+    margin-left: 4.6%;
+    width: 56%;
+}
+.sports-text span {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font: 700 clamp(10px, 1cqw, 13px) Arial, sans-serif;
+    letter-spacing: .19em;
+    color: #a6e8ff;
+}
+.sports-text span::before {
+    content: "";
+    width: 26px;
+    height: 3px;
+    background: #ff843b;
+}
+.sports-text h1, .sports-text h2 {
+    margin: 0;
+    padding: .33em 0 .27em;
+    font: 800 clamp(32px,4.4cqw,56px)/1.2 "Microsoft YaHei",sans-serif;
+    letter-spacing: -.025em;
+    color: white !important;
+}
+.sports-text p {
+    text-wrap: balance;
+    margin: 0;
+    font-size: clamp(14px,1.45cqw,18px);
+    line-height: 1.7;
+    color: #e1edff !important;
+}
+.sports-controls {
+    position: absolute;
+    inset: auto 3% 9% 4.6%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.sports-controls button {
+    display: grid;
+    place-items: center;
+    border: 1px solid #ffffff66;
+    background: #071c3880;
+    color: white;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    cursor: pointer;
+    padding: 0;
+}
+.sports-controls button:hover { background: #ffffff40; }
+.sports-controls button:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.sports-controls button[data-to] {
+    background: none;
+    border: 0;
+    width: 24px;
+}
+.sports-controls button[data-to]::before {
+    content: "";
+    width: 100%;
+    height: 4px;
+    border-radius: 4px;
+    background: #ffffff66;
+}
+.sports-controls button[aria-current="true"]::before { background: #fff; }
+.sports-controls button[data-play] { margin-right: auto; border: 0; background: none; }
+.sports-controls button[data-play]::before {
+    content: "";
+    width: 9px;
+    height: 12px;
+    border-inline: 3px solid white;
+}
+.sports-controls button[data-play="off"]::before {
+    width: 0;
+    height: 0;
+    border: 7px solid transparent;
+    border-right: 0;
+    border-left: 10px solid white;
+}
+.sports-controls button[data-step]::before {
+    content: "";
+    width: 9px;
+    height: 9px;
+    border-top: 2px solid;
+    border-right: 2px solid;
+    transform: translateX(-2px) rotate(45deg);
+}
+.sports-controls button[data-step="-1"]::before { transform: translateX(2px) rotate(225deg); }
+@media (prefers-reduced-motion: reduce) {
+    .sports-frame { transition: none; }
+}
+@container (max-width: 630px) {
+    .sports-text { width: 67%; margin-left: 6%; }
+    .sports-text span { font-size: 9px; letter-spacing: .12em; }
+    .sports-text h1, .sports-text h2 { font-size: clamp(23px,6.8cqw,34px); }
+    .sports-text p { font-size: 13px; width: 90%; }
+    .sports-frame::before { left: 82%; transform: translate(-82%,-50%); }
+    .sports-frame::after { background: linear-gradient(90deg,#031936f2, #061d3cbf 43%,#08183720); }
+    .sports-controls { left: 6%; right: 5%; }
+}
+.st-key-home_shortcuts { margin: 5px 0 8px; }
+.st-key-home_shortcuts [class*="st-key-home_quick_action_"] button {
+    border-radius: 15px !important;
+    min-height: 76px;
+    padding: 0 clamp(10px,1.4vw,24px);
+    justify-content: space-between !important;
+    box-shadow: 0 3px 10px #133a7305 !important;
+    transition: transform .18s, border-color .18s;
+}
+.st-key-home_shortcuts button:hover { transform: translateY(-2px); }
+.st-key-home_shortcuts button::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-top: 1.6px solid var(--app-faint);
+    border-right: 1.6px solid var(--app-faint);
+    transform: rotate(45deg);
+}
+.st-key-home_shortcuts [class*="st-key-home_quick_action_"] button p { font-size: .98rem; }
+.st-key-home_shortcuts button > div,
+.stMain:has(.sports-showcase) [class*="st-key-module_card_"] button > div {
+    justify-content: flex-start;
+}
+.st-key-home_shortcuts span:has(> [data-testid="stIconMaterial"]) {
+    width: 42px;
+    height: 42px;
+    flex: 0 0 42px;
+    border-radius: 12px;
+    background: var(--tile);
+    margin-right: 5px;
+}
+.st-key-home_shortcuts [data-testid="stIconMaterial"] {
+    font-size: 22px;
+    color: var(--glyph);
+}
+.st-key-home_quick_action_0 { --glyph: #245ddd; --tile: #e9f1ff; }
+.st-key-home_quick_action_1 { --glyph: #00816e; --tile: #dcf7ef; }
+.st-key-home_quick_action_2 { --glyph: #7052cd; --tile: #f0eaff; }
+.st-key-home_quick_action_3 { --glyph: #c35c12; --tile: #ffefde; }
+.st-key-home_task_station, .sports-library {
+    background: var(--app-surface);
+    padding: 21px 23px !important;
+    border-radius: 17px !important;
+    border: 1px solid var(--app-border);
+    box-shadow: 0 4px 16px #0e294706 !important;
+}
+.sports-heading {
+    color: var(--app-text) !important;
+    font-size: 1.15rem !important;
+    line-height: 1.5;
+    padding: 0 !important;
+    font-weight: 700;
+    margin: 0;
+}
+.st-key-home_task_station [data-testid="stFormSubmitButton"] button {
+    border-radius: 10px !important;
+    background: #2457d6 !important;
+    border-color: #2457d6 !important;
+    color: white !important;
+    min-height: 43px;
+}
+.st-key-home_task_station [data-testid="stFormSubmitButton"] button:hover { background: #184abc !important; }
+.st-key-home_task_station [data-testid="stTextArea"] [data-baseweb="textarea"],
+.st-key-home_task_station [data-testid="stTextArea"] textarea {
+    background: var(--app-surface-soft) !important;
+    border: 0 !important;
+    border-radius: 11px;
+}
+.st-key-home_task_station [data-testid="stTextArea"] textarea {
+    padding: 15px 16px;
+    font-size: .95rem;
+}
+.sports-path {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    color: var(--app-muted);
+    font-size: .8rem;
+}
+.sports-path span + span::before { content: "›"; color: var(--app-faint); margin-right: 8px; }
+.sports-library { min-height: 255px; }
+.sports-domain {
+    margin: 7px 0 17px;
+    font-size: .88rem;
+    color: var(--app-muted);
+}
+.sports-numbers {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    margin-bottom: 15px;
+    font-size: .81rem;
+    color: var(--app-muted);
+}
+.sports-numbers b {
+    display: block;
+    color: var(--app-text);
+    font: 700 1.8rem/1.2 Arial,sans-serif;
+    margin-bottom: 3px;
+}
+.sports-numbers div + div { border-left: 1px solid var(--app-border); padding-left: 22%; }
+.sports-paper-list { border-top: 1px solid var(--app-border); padding-top: 10px; }
+.sports-paper-list div {
+    font-size: .84rem;
+    line-height: 1.6;
+    color: var(--app-text);
+    overflow-wrap: anywhere;
+}
+.sports-paper-list div::before { content: "•"; color: var(--app-primary); margin-right: 7px; }
+.sports-tools { margin: 12px 0 0; }
+.stMain:has(.sports-showcase) [class*="st-key-module_panel_"] {
+    box-shadow: none !important;
+    border-radius: 14px !important;
+    gap: 6px;
+}
+.stMain:has(.sports-showcase) [class*="st-key-module_card_"] button {
+    padding: 0;
+    border: 0 !important;
+    background: transparent !important;
+    justify-content: flex-start !important;
+}
+.stMain:has(.sports-showcase) [class*="st-key-module_card_"] button p { font-size: 1rem; }
+.stMain:has(.sports-showcase) .module-text { font-size: .85rem; line-height: 1.6; min-height: auto; }
+.stMain:has(.sports-showcase) [class*="st-key-module_card_"] [data-testid="stIconMaterial"] {
+    color: var(--app-primary);
+    font-size: 22px;
+}
+.st-key-home_task_station { container-type: inline-size; }
+@container (max-width: 510px) {
+    .st-key-home_task_station [data-testid="stHorizontalBlock"] {
+        display: grid !important;
+        grid-template-columns: minmax(0,1fr);
+        gap: 10px !important;
+    }
+    .st-key-home_task_station [data-testid="stColumn"] { width: 100% !important; }
+}
+@media (max-width: 1150px) {
+    .st-key-home_shortcuts button::after { display: none; }
+    .st-key-home_shortcuts span:has(> [data-testid="stIconMaterial"]) {
+        width: 32px; height: 32px; flex-basis: 32px; margin-right: 0; border-radius: 9px;
+    }
+    .st-key-home_shortcuts button > div { justify-content: center; }
+    .st-key-home_shortcuts [class*="st-key-home_quick_action_"] button {
+        justify-content: center !important;
+        padding-inline: 6px;
+    }
+    .st-key-home_shortcuts [class*="st-key-home_quick_action_"] button p { font-size: .88rem; }
+}
+@media (max-width: 940px) {
+    .st-key-home_shortcuts [data-testid="stHorizontalBlock"] {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0,1fr));
+        gap: 10px;
+    }
+    .st-key-home_shortcuts [data-testid="stColumn"] { width: 100% !important; min-width: 0 !important; }
+    .st-key-home_shortcuts [class*="st-key-home_quick_action_"] button { min-height: 60px; }
+    .st-key-home_task_station, .sports-library { padding: 16px !important; }
+    .sports-library { min-height: auto; }
+}
+@media (max-width: 355px) {
+    .st-key-home_shortcuts [class*="st-key-home_quick_action_"] button p { font-size: .79rem; }
+    .sports-path { font-size: .72rem; gap: 4px; }
+}
+</style>
+<section class="sports-showcase" aria-label="体育科研专题" aria-roledescription="轮播图">
+    <div class="sports-frames">
+        <div class="sports-frame" style="--photo:0%" aria-hidden="false">
+            <div class="sports-text">
+                <span>SPORTS SCIENCE</span>
+                <h1>体研智脑 Agent</h1>
+                <p>从赛场到实验室，探索体育科学。</p>
+            </div>
+        </div>
+        <div class="sports-frame" style="--photo:50%" aria-hidden="true">
+            <div class="sports-text">
+                <span>RESEARCH EVIDENCE</span>
+                <h2>回到论文原文</h2>
+                <p>对照方法与结论，定位原文页码。</p>
+            </div>
+        </div>
+        <div class="sports-frame" style="--photo:100%" aria-hidden="true">
+            <div class="sports-text">
+                <span>PERFORMANCE ANALYSIS</span>
+                <h2>读懂运动表现</h2>
+                <p>整理训练数据，观察运动表现的变化。</p>
+            </div>
+        </div>
+    </div>
+    <div class="sports-controls">
+        <button type="button" aria-label="体育科研" data-to="0" aria-current="true"></button>
+        <button type="button" aria-label="文献证据" data-to="1"></button>
+        <button type="button" aria-label="运动表现" data-to="2"></button>
+        <button type="button" aria-label="暂停轮播" data-play="on"></button>
+        <button type="button" aria-label="上一张" data-step="-1"></button>
+        <button type="button" aria-label="下一张" data-step="1"></button>
+    </div>
+</section>
+<script>
+(() => {
+    const root = [...document.querySelectorAll(".sports-showcase")].at(-1);
+    if (!root || root.dataset.ready) return;
+    root.dataset.ready = "true";
+    const frames = root.querySelectorAll(".sports-frame");
+    const dots = root.querySelectorAll("[data-to]");
+    const play = root.querySelector("[data-play]");
+    let index = 0;
+    let timer;
+    function show(next) {
+        index = (next + frames.length) % frames.length;
+        frames.forEach((frame, i) => {
+            frame.setAttribute("aria-hidden", String(i !== index));
+            dots[i].setAttribute("aria-current", String(i === index));
+        });
+    }
+    function autoplay(enabled) {
+        clearInterval(timer);
+        play.dataset.play = enabled ? "on" : "off";
+        play.setAttribute("aria-label", enabled ? "暂停轮播" : "播放轮播");
+        if (enabled) timer = setInterval(() => {
+            if (!root.isConnected) return clearInterval(timer);
+            if (!document.hidden && !root.matches(":hover")) show(index + 1);
+        }, 8000);
+    }
+    root.addEventListener("click", event => {
+        const button = event.target.closest("button");
+        if (!button) return;
+        if (button === play) return autoplay(play.dataset.play === "off");
+        autoplay(false);
+        show(button.hasAttribute("data-to") ? Number(button.dataset.to) : index + Number(button.dataset.step));
+    });
+    autoplay(!matchMedia("(prefers-reduced-motion: reduce)").matches);
+})();
+</script>

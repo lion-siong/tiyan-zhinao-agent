@@ -12,8 +12,9 @@ import json
 import re
 import shutil
 import tempfile
+from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -54,6 +55,8 @@ class UserPaperRecord:
     chunk_count: int
     stored_path: Path
     created_at: str
+    arxiv_id: str = ""
+    arxiv_version: int = 0
 
 
 @dataclass(frozen=True)
@@ -98,6 +101,7 @@ class UserPaperRAGService:
         file_bytes: bytes,
         *,
         sync_vector: bool = True,
+        long_document: bool = False,
     ) -> UserPaperIngestResult:
         """解析并保存一篇用户主动上传的 PDF。
 
@@ -111,10 +115,11 @@ class UserPaperRAGService:
         if not file_bytes:
             raise UserPaperRAGError(f"{clean_name} 是空文件，无法导入。")
 
-        max_bytes = self.config.max_pdf_size_mb * 1024 * 1024
+        max_mb = max(self.config.max_pdf_size_mb, 40) if long_document else self.config.max_pdf_size_mb
+        max_bytes = max_mb * 1024 * 1024
         if len(file_bytes) > max_bytes:
             raise UserPaperRAGError(
-                f"{clean_name} 超过 {self.config.max_pdf_size_mb} MB 限制。"
+                f"{clean_name} 超过 {max_mb} MB 限制。"
             )
 
         paper_key = hashlib.sha256(file_bytes).hexdigest()
@@ -128,8 +133,9 @@ class UserPaperRAGService:
 
         extraction = extract_pdf_text(
             file_bytes,
-            max_pages=self.config.max_pdf_pages,
-            max_chars=self.config.max_pdf_chars,
+            max_pages=max(self.config.max_pdf_pages, 700) if long_document else self.config.max_pdf_pages,
+            max_chars=max(self.config.max_pdf_chars, 2_000_000) if long_document else self.config.max_pdf_chars,
+            use_ocr=True,
         )
         if not extraction.success:
             raise UserPaperRAGError(
@@ -137,7 +143,7 @@ class UserPaperRAGService:
             )
         if not extraction.pages:
             raise UserPaperRAGError(
-                f"{clean_name} 没有可检索文本，可能是扫描版 PDF。"
+                f"{clean_name} 没有可检索文本：{extraction.message}"
             )
 
         chunks = _namespace_chunks(
@@ -155,6 +161,11 @@ class UserPaperRAGService:
             )
 
         created_at = datetime.now(UTC).isoformat(timespec="seconds")
+        arxiv_id, arxiv_version = _arxiv_stamp(extraction.pages[0].text if extraction.pages[0].page_number == 1 else "")
+        editions = {
+            paper.arxiv_version for paper in self.list_papers()
+            if paper.arxiv_id == arxiv_id and paper.arxiv_version != arxiv_version
+        } if arxiv_id else set()
         record = UserPaperRecord(
             paper_key=paper_key,
             file_name=clean_name,
@@ -163,8 +174,10 @@ class UserPaperRAGService:
             chunk_count=len(chunks),
             stored_path=self.root / paper_key / "source.pdf",
             created_at=created_at,
+            arxiv_id=arxiv_id,
+            arxiv_version=arxiv_version,
         )
-        self._persist_paper(record, file_bytes, chunks)
+        self._persist_paper(record, file_bytes, chunks, extraction.ocr_pages)
 
         vector_sync: VectorSyncResult | None = None
         warning = ""
@@ -182,6 +195,14 @@ class UserPaperRAGService:
                 "PDF 内容较长，已按系统页数或字符上限截取部分文本。"
             )
             warning = f"{warning} {truncated_notice}".strip()
+        if extraction.ocr_pages:
+            warning = f"{warning} 离线 OCR 识别了 {len(extraction.ocr_pages)} 页，引用前请核对原页。".strip()
+        if "OCR 不可用" in extraction.message:
+            warning = f"{warning} {extraction.message}".strip()
+        if editions:
+            highest = max(arxiv_version, *editions)
+            notice = f"检测到 arXiv:{arxiv_id} 的不同版本，本次为 v{arxiv_version}，库中最高版本为 v{highest}。原文件均保留。"
+            warning = f"{warning} {notice}".strip()
         return UserPaperIngestResult(
             record=record,
             created=True,
@@ -290,10 +311,8 @@ class UserPaperRAGService:
                 message="请至少选择一篇用户论文。",
             )
 
-        available_keys = {
-            record.paper_key for record in self.list_papers()
-        }
-        unknown_keys = set(selected_keys) - available_keys
+        records = {record.paper_key: record for record in self.list_papers()}
+        unknown_keys = set(selected_keys) - records.keys()
         if unknown_keys:
             return EvidenceAnswer(
                 answer="",
@@ -302,14 +321,20 @@ class UserPaperRAGService:
                 message="部分已选论文不存在，请刷新论文列表。",
             )
 
-        chunks = tuple(
-            chunk
-            for key in selected_keys
-            for chunk in self.load_chunks(key)
-        )
+        file_counts = Counter(record.file_name.casefold() for record in records.values())
+        chunks = []
+        for key in selected_keys:
+            record = records[key]
+            label = record.file_name
+            if record.arxiv_version:
+                label += f" [arXiv:{record.arxiv_id}v{record.arxiv_version}]"
+            elif file_counts[record.file_name.casefold()] > 1:
+                label += f" [{key[:12]}]"
+            chunks.extend(replace(chunk, document_name=label) for chunk in self.load_chunks(key))
         index = HybridEvidenceIndex(
             chunks,
             vector_store=self.vector_store,
+            restrict_vector_scope=True,
         )
         service = EvidenceRAGService(index, self.llm_service)
         return service.answer_question(
@@ -329,6 +354,7 @@ class UserPaperRAGService:
         record: UserPaperRecord,
         file_bytes: bytes,
         chunks: tuple[EvidenceChunk, ...],
+        ocr_pages: tuple[int, ...] = (),
     ) -> None:
         """先写临时目录再原子改名，避免留下半篇损坏论文。"""
 
@@ -370,6 +396,9 @@ class UserPaperRAGService:
                     "page_count": record.page_count,
                     "chunk_count": record.chunk_count,
                     "created_at": record.created_at,
+                    "arxiv_id": record.arxiv_id,
+                    "arxiv_version": record.arxiv_version,
+                    "ocr_pages": list(ocr_pages),
                     "storage": "用户主动上传，本地隔离保存",
                 },
             )
@@ -430,6 +459,22 @@ def _record_from_metadata(
     stored_path = (root / paper_key / "source.pdf").resolve()
     if stored_path.parent != (root / paper_key).resolve():
         raise ValueError("论文存储路径越界。")
+    if "arxiv_version" in data:
+        arxiv_id = str(data.get("arxiv_id") or "")
+        arxiv_version = int(data.get("arxiv_version") or 0)
+    else:
+        # Existing records can be read without rewriting PDF files or metadata.
+        arxiv_id, arxiv_version = "", 0
+        try:
+            cached = json.loads(metadata_path.with_name("chunks.json").read_text(encoding="utf-8"))
+            for chunk in cached["chunks"]:
+                if chunk["page_number"] != 1:
+                    break
+                arxiv_id, arxiv_version = _arxiv_stamp(chunk["text"])
+                if arxiv_version:
+                    break
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
     return UserPaperRecord(
         paper_key=paper_key,
         file_name=file_name,
@@ -438,7 +483,14 @@ def _record_from_metadata(
         chunk_count=chunk_count,
         stored_path=stored_path,
         created_at=str(data.get("created_at") or ""),
+        arxiv_id=arxiv_id,
+        arxiv_version=arxiv_version,
     )
+
+
+def _arxiv_stamp(text: str) -> tuple[str, int]:
+    match = re.search(r"^arXiv:(\d{4}\.\d{4,5})v([1-9]\d*)\s+\[[a-z.-]+\]", text, re.M | re.I)
+    return (match[1], int(match[2])) if match else ("", 0)
 
 
 def _validate_paper_key(paper_key: str) -> str:

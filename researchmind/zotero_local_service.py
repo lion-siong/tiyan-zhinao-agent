@@ -23,6 +23,7 @@ from tools.pdf_reader import extract_pdf_text
 
 
 ZOTERO_LOCAL_BASE_URL = "http://127.0.0.1:23119/api/users/0"
+_ZOTERO_PAGE_SIZE = 100
 ZOTERO_DOMAIN_NAME = "Zotero 青少年体育文献库"
 ZOTERO_DOMAIN_DESCRIPTION = (
     "通过 Zotero Desktop Local API 读取的当前活动青少年体育、体质健康、"
@@ -69,16 +70,7 @@ def probe_zotero_local(
 ) -> dict[str, Any]:
     """读取本地用户文库的顶层条目，不执行任何写入。"""
 
-    url = f"{base_url.rstrip('/')}/items/top?limit=100&include=data"
-    try:
-        with urllib.request.urlopen(url, timeout=20) as response:
-            payload = json.load(response)
-    except Exception as error:
-        raise ZoteroLocalError(
-            f"无法读取 Zotero Local API：{type(error).__name__}: {error}"
-        ) from error
-    if not isinstance(payload, list):
-        raise ZoteroLocalError("Zotero Local API 返回格式不正确。")
+    payload = _get_all_pages(f"{base_url.rstrip('/')}/items/top")
     return {
         "ok": True,
         "active_items": sum(
@@ -98,21 +90,16 @@ def sync_zotero_local_library(
 
     if workflow.read_only:
         raise ValueError("只读论文库不能执行 Zotero 同步。")
-    domain = _ensure_zotero_domain(workflow)
-    items = _get_json(
-        f"{base_url.rstrip('/')}/items/top?limit=100&include=data"
-    )
+    base_url = base_url.rstrip("/")
+    items = _get_all_pages(f"{base_url}/items/top")
     articles = [
-        item
-        for item in items
-        if item.get("data", {}).get("itemType") == "journalArticle"
+        item for item in items if item["data"].get("itemType") == "journalArticle"
     ]
     library_collections = {
         collection["key"]: collection["data"]["name"]
-        for collection in _get_json(
-            f"{base_url.rstrip('/')}/collections?limit=100&include=data"
-        )
+        for collection in _get_all_pages(f"{base_url}/collections")
     }
+    domain = _ensure_zotero_domain(workflow)
     imported = 0
     updated = 0
     metadata_only = 0
@@ -147,9 +134,7 @@ def sync_zotero_local_library(
             else f"zotero-{item['key']}"
         )
         seen_ids.add(paper_id)
-        children = _get_json(
-            f"{base_url.rstrip('/')}/items/{item['key']}/children?limit=100"
-        )
+        children = _get_all_pages(f"{base_url}/items/{item['key']}/children")
         pdf_attachment = next(
             (
                 child
@@ -303,14 +288,40 @@ def _ensure_zotero_domain(workflow: ResearchMindWorkflow) -> ResearchDomain:
     )
 
 
-def _get_json(url: str) -> Any:
-    try:
-        with urllib.request.urlopen(url, timeout=30) as response:
-            return json.load(response)
-    except Exception as error:
-        raise ZoteroLocalError(
-            f"Zotero Local API 请求失败：{type(error).__name__}: {error}"
-        ) from error
+def _get_all_pages(url: str) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    seen_keys: set[str] = set()
+    total: int | None = None
+    while total is None or len(items) < total:
+        try:
+            page_url = f"{url}?limit={_ZOTERO_PAGE_SIZE}&start={len(items)}&include=data"
+            with urllib.request.urlopen(page_url, timeout=30) as response:
+                page = json.load(response)
+                reported_total = int(response.headers["Total-Results"])
+        except Exception as error:
+            raise ZoteroLocalError(f"Zotero Local API 分页请求失败：{error}") from error
+
+        if total is None:
+            total = reported_total
+        if (
+            not isinstance(page, list)
+            or reported_total != total
+            or len(items) + len(page) > total
+            or (not page and len(items) < total)
+        ):
+            raise ZoteroLocalError("Zotero Local API 分页结果不完整，请重试。")
+        for item in page:
+            if (
+                not isinstance(item, dict)
+                or not isinstance(item.get("key"), str)
+                or not item["key"]
+                or not isinstance(item.get("data"), dict)
+                or item["key"] in seen_keys
+            ):
+                raise ZoteroLocalError("Zotero Local API 分页含无效或重复条目，请重试。")
+            seen_keys.add(item["key"])
+        items.extend(page)
+    return items
 
 
 def _local_file_path(href: str) -> Path:

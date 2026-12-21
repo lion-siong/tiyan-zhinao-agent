@@ -71,7 +71,6 @@ class ResearchPlannerAgent:
         "PDF 文献阅读": "tools.pdf_reader",
         "表格数据分析": "tools.data_analysis",
         "智能科研问答": "services.llm_service",
-        "科研报告生成": "future.report_generator",
     }
 
     def create_plan(self, task: str) -> ResearchPlan:
@@ -122,8 +121,8 @@ class ResearchPlannerAgent:
                 order=6,
                 title="撰写并核验报告",
                 description="依据真实证据和统计结果撰写报告，逐项检查引用与结论边界。",
-                tool_name="科研报告生成",
-                expected_output="可人工复核的科研报告草稿",
+                tool_name="人工撰写与核验",
+                expected_output="人工撰写的科研报告草稿",
             ),
         )
 

@@ -375,10 +375,11 @@ class EvidenceVectorStore:
         *,
         top_k: int = 10,
         min_similarity: float = 0.20,
+        chunk_ids: Sequence[str] | None = None,
     ) -> tuple[VectorSearchResult, ...]:
         """把问题编码后检索余弦相似度最高的片段。"""
 
-        if not question.strip():
+        if not question.strip() or (chunk_ids is not None and not chunk_ids):
             return ()
         if not 1 <= top_k <= 50:
             raise ValueError("语义检索数量必须在 1 到 50 之间。")
@@ -395,6 +396,7 @@ class EvidenceVectorStore:
             response = collection.query(
                 query_embeddings=[query_embedding],
                 n_results=min(top_k, stored_count),
+                where={"chunk_id": {"$in": list(chunk_ids)}} if chunk_ids is not None else None,
                 include=["distances"],
             )
         except Exception as exc:

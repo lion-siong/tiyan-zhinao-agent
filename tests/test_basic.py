@@ -195,6 +195,36 @@ def test_llm_service_reports_missing_key_when_simulation_disabled() -> None:
     assert "OPENAI_API_KEY" in response.message
 
 
+def test_research_qa_uses_simulation_only_with_configured_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from streamlit.testing.v1 import AppTest
+
+    import app
+    from services.llm_service import LLMConfigurationError
+
+    service = LLMService(Settings.from_env({"OPENAI_API_KEY": "test-key"}))
+
+    def unavailable_model(*args):
+        raise LLMConfigurationError("模型服务不可用")
+
+    monkeypatch.setattr(service, "_call_chat_completions", unavailable_model)
+    monkeypatch.setattr(app, "get_llm_service", lambda: service)
+    page = AppTest.from_string(
+        "from app import render_question_answer\nrender_question_answer()"
+    ).run()
+
+    assert page.radio[0].value == "调用已配置大模型"
+    page.text_area[0].set_value("如何设计对照组？")
+    page.button[0].click().run()
+    assert "来源：调用失败" in [caption.value for caption in page.caption]
+
+    page.radio[0].set_value("模型失败时使用模拟模板").run()
+    page.text_area[0].set_value("如何设计对照组？")
+    page.button[0].click().run()
+    assert "来源：模拟回答" in [caption.value for caption in page.caption]
+
+
 def test_document_chunker_preserves_page_numbers() -> None:
     pages = (
         PDFPageText(
@@ -811,11 +841,8 @@ def test_page_assistant_context_covers_every_page() -> None:
     assert "证据不足" in prompt
 
 
-def test_all_streamlit_pages_load_without_exception() -> None:
-    from streamlit.testing.v1 import AppTest
-
-    app_path = Path(__file__).resolve().parent.parent / "app.py"
-    test_app = AppTest.from_file(app_path, default_timeout=30).run()
+def test_all_streamlit_pages_load_without_exception(signed_in_app) -> None:
+    test_app = signed_in_app
     pages = (
         "首页",
         "智能科研问答",

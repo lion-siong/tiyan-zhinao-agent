@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -13,12 +14,15 @@ from researchmind.knowledge_map import (
     build_knowledge_map,
 )
 from researchmind.knowledge_map_ui import build_graph_payload
-from researchmind.models import EvidenceRef, PaperAnalysis, PaperRecord
+from config import settings
+from researchmind import knowledge_map_ui
+from researchmind.models import EvidenceRef, PaperAnalysis, PaperRecord, ResearchDomain
+from researchmind.obsidian_library import sync_obsidian_vault
+from researchmind.storage import ResearchMindStore
 from researchmind.ui import RESEARCHMIND_PAGES
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-
 
 def _evidence(
     paper_id: str,
@@ -80,9 +84,35 @@ def _out_of_scope_map():
 
 
 def test_knowledge_map_summary_page_is_registered() -> None:
-    assert "知识图谱" in RESEARCHMIND_PAGES
+    assert "知识框架" in RESEARCHMIND_PAGES
     assert "知识图谱总结" in RESEARCHMIND_PAGES
     assert "科研知识地图" not in RESEARCHMIND_PAGES
+
+
+def test_obsidian_framework_refresh_preserves_personal_notes(tmp_path) -> None:
+    config = replace(
+        settings,
+        adolescent_db_path=tmp_path / "topic.sqlite3",
+        researchmind_db_path=tmp_path / "legacy.sqlite3",
+    )
+    store = ResearchMindStore(config.legacy_db_path)
+    paper = _paper("paper-first", "第一篇论文")
+    store.upsert_domain(
+        ResearchDomain(paper.domain_id, "测试领域", "描述", (), paper.created_at)
+    )
+    store.upsert_paper(paper)
+    root = tmp_path / "vault"
+    assert sync_obsidian_vault(config, root) == (1, 0)
+    framework = next(root.rglob("知识框架.md"))
+    framework.write_text(framework.read_text(encoding="utf-8") + "我的观察\n", encoding="utf-8")
+
+    store.soft_delete_papers(paper.domain_id, (paper.paper_id,))
+    store.upsert_paper(_paper("paper-second", "第二篇论文"))
+    assert sync_obsidian_vault(config, root) == (1, 0)
+    refreshed = framework.read_text(encoding="utf-8")
+    assert "第一篇论文" not in refreshed
+    assert "第二篇论文" in refreshed
+    assert "我的观察" in refreshed
 
 
 def test_default_graph_payload_stays_compact_and_excludes_out_of_scope_paper_nodes() -> None:
@@ -161,12 +191,9 @@ def test_graph_payload_exposes_directions_variables_relations_and_filters() -> N
     assert payload["graph_statistics"]["synthesis_node_count"] >= 0
 
 
-@pytest.mark.parametrize("page", ["知识图谱", "知识图谱总结"])
-def test_knowledge_map_pages_render_without_exception(page: str) -> None:
-    app = AppTest.from_file(
-        str(PROJECT_ROOT / "app.py"),
-        default_timeout=60,
-    )
+@pytest.mark.parametrize("page", ["知识框架", "知识图谱总结"])
+def test_knowledge_map_pages_render_without_exception(page: str, signed_in_app) -> None:
+    app = signed_in_app
     app.session_state["navigation"] = page
     app.session_state["sidebar_navigation"] = page
 
@@ -176,11 +203,10 @@ def test_knowledge_map_pages_render_without_exception(page: str) -> None:
     assert any(title.value == page for title in app.title)
 
 
-def test_legacy_knowledge_graph_page_names_are_aliased() -> None:
-    app = AppTest.from_file(
-        str(PROJECT_ROOT / "app.py"),
-        default_timeout=60,
-    )
+def test_legacy_knowledge_graph_page_names_are_aliased(signed_in_app) -> None:
+    # 旧版会话中的名称要在创建新版下拉框之前恢复。
+    app = AppTest.from_file(PROJECT_ROOT / "app.py", default_timeout=60)
+    app.session_state["signed_in_user"] = signed_in_app.session_state["signed_in_user"]
     app.session_state["navigation"] = "科研知识地图"
     app.session_state["sidebar_navigation"] = "科研知识地图"
 
@@ -188,6 +214,20 @@ def test_legacy_knowledge_graph_page_names_are_aliased() -> None:
 
     assert not app.exception, [str(item.value) for item in app.exception]
     assert any(
-        title.value == "知识图谱"
+        title.value == "知识框架"
         for title in app.title
     )
+
+
+def test_framework_can_sync_obsidian(signed_in_app, tmp_path, monkeypatch) -> None:
+    root = tmp_path / "obsidian"
+    monkeypatch.setattr(knowledge_map_ui, "vault_path", lambda: root)
+    app = signed_in_app
+    app.session_state["navigation"] = "知识框架"
+    app.session_state["sidebar_navigation"] = "知识框架"
+    app.run(timeout=60)
+    app.button(key="framework-obsidian-sync").click().run(timeout=60)
+
+    assert not app.exception
+    assert (root / "体研智脑.md").is_file()
+    assert any("已同步" in result.value for result in app.success)

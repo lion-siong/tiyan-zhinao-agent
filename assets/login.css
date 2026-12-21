@@ -1,0 +1,137 @@
+.stApp:has(.st-key-login_shell) [data-testid="stHeader"] { display: none; }
+.stMain:has(.st-key-login_shell) {
+    background:
+        radial-gradient(ellipse at 7% 6%, #3475e920, transparent 47%),
+        radial-gradient(ellipse at 96% 96%, #3b98eb15, transparent 44%);
+}
+.stMainBlockContainer:has(.st-key-login_shell) {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    width: min(100%, 1200px);
+    min-height: 100svh;
+    padding: 36px 48px;
+    margin: 0 auto;
+}
+.stMainBlockContainer:has(.st-key-login_shell) > [data-testid="stVerticalBlock"] {
+    flex: none;
+}
+.st-key-login_shell {
+    overflow: hidden;
+    border-radius: 26px;
+    background: __SURFACE__;
+    box-shadow: 0 25px 80px #142e5a1c, 0 2px 8px #142e5a08;
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+.st-key-login_shell > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] {
+    align-items: stretch;
+}
+.login-track {
+    display: flex;
+    position: relative;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: clamp(640px, 78svh, 738px);
+    padding: clamp(32px, 3.5vw, 54px);
+    background:
+        linear-gradient(165deg, #02193780, transparent 36%),
+        linear-gradient(0deg, #011530f2, #0013317a 23%, transparent 50%),
+        url("data:image/webp;base64,__TRACK__") 55% 45% / cover;
+    color: white;
+}
+.login-brand, .login-symbol, .login-story span {
+    display: flex;
+    align-items: center;
+}
+.login-brand {
+    font-size: 1.32rem;
+    font-weight: 750;
+    gap: 14px;
+    letter-spacing: -.02em;
+}
+.login-symbol { gap: 3px; transform: skew(-23deg); }
+.login-symbol i { display: block; width: 8px; height: 24px; background: white; border-radius: 2px; }
+.login-symbol i:first-child { height: 15px; align-self: flex-end; background: #ff792d; }
+.login-symbol i:last-child { height: 30px; }
+.login-story span {
+    color: #b7e2ff;
+    font: 700 .7rem Arial, sans-serif;
+    letter-spacing: .22em;
+    gap: 12px;
+}
+.login-story span::before { content: ""; background: #ff792d; width: 30px; height: 3px; }
+.login-story h2 {
+    margin: 0;
+    font-size: clamp(1.85rem,3.2vw,2.8rem);
+    font-weight: 750;
+    padding: 13px 0 10px;
+    line-height: 1.25;
+    color: white;
+}
+.login-story p { margin: 0; font-size: .97rem; line-height: 1.7; color: #d5e7ff; }
+.st-key-login_panel {
+    width: 100%;
+    max-width: 520px;
+    padding: 40px clamp(34px, 5vw, 70px);
+    margin: auto;
+}
+.login-heading { margin-bottom: 12px; }
+.login-heading h1 { font-size: 2rem; letter-spacing: -.025em; padding: 0 0 10px; margin: 0; }
+.login-heading p {
+    font-size: .96rem;
+    margin: 0;
+    opacity: .73;
+}
+.st-key-login_panel [data-testid="stForm"] { padding: 0; border: 0; }
+.st-key-login_panel [data-testid="stWidgetLabel"] p { font-size: .92rem; font-weight: 600; }
+.st-key-login_panel [data-testid="stTextInputRootElement"] {
+    border-radius: 12px;
+    border: 1px solid #8293a95e;
+    min-height: 49px;
+    padding-left: 4px;
+}
+.st-key-login_panel [data-testid="stTextInputRootElement"]:focus-within {
+    border-color: #3874ed;
+    box-shadow: 0 0 0 3px #3874ed1a;
+}
+.st-key-login_panel [data-testid="stTextInputIcon"] [data-testid="stIconMaterial"] {
+    color: #7287a1;
+    font-size: 19px;
+}
+.st-key-login_panel [data-testid="stFormSubmitButton"] button {
+    min-height: 50px;
+    border-radius: 12px;
+    margin-top: 10px;
+    background: #2259dc;
+    border-color: #2259dc;
+    box-shadow: 0 6px 16px #2259dc26;
+    color: white;
+}
+.st-key-login_panel [data-testid="stFormSubmitButton"] button:hover { background: #164ac5; }
+.st-key-login_panel [data-testid="stFormSubmitButton"] button p { font-weight: 650; font-size: 1rem; }
+.st-key-login_panel [data-testid="stCaptionContainer"] p { text-align: center; font-size: .8rem; }
+@media (max-width: 900px) {
+    .stMainBlockContainer:has(.st-key-login_shell) { padding: 24px; }
+    .st-key-login_panel { padding: 28px; }
+    .login-heading h1 { font-size: 1.7rem; }
+}
+@media (max-width: 700px) {
+    .stMainBlockContainer:has(.st-key-login_shell) { max-width: 510px; padding: 16px; }
+    .st-key-login_shell { border-radius: 20px; }
+    .st-key-login_shell [data-testid="stHorizontalBlock"] { display: block; }
+    .st-key-login_shell [data-testid="stColumn"] { width: 100%; }
+    .login-track {
+        min-height: clamp(150px, 24svh, 200px);
+        padding: 22px;
+        background-position: center, center, 60% 32%;
+    }
+    .login-brand { font-size: 1.05rem; gap: 10px; }
+    .login-symbol { scale: .84; }
+    .login-story h2 { font-size: 1.45rem; padding: 7px 0 0; }
+    .login-story span { font-size: .55rem; }
+    .login-story p { display: none; }
+    .st-key-login_panel { padding: 25px 22px 19px; }
+    .login-heading { margin-bottom: 4px; }
+    .login-heading h1 { font-size: 1.5rem; padding-bottom: 5px; }
+    .login-heading p { font-size: .88rem; }
+}

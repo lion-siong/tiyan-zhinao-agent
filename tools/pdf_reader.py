@@ -33,17 +33,19 @@ class PDFExtractionResult:
     processed_pages: int = 0
     truncated: bool = False
     message: str = ""
+    ocr_pages: tuple[int, ...] = ()
 
 
 def extract_pdf_text(
     file_bytes: bytes,
     max_pages: int = 80,
     max_chars: int = 40_000,
+    *,
+    use_ocr: bool = False,
 ) -> PDFExtractionResult:
     """从 PDF 字节流提取文本，异常会转换为可展示的结果对象。
 
-    该函数不会写入临时文件，也不会自动编造缺失的文本。扫描版 PDF 通常
-    需要 OCR，第一阶段不包含 OCR 能力。
+    启用 OCR 时，仅尝试无文本层且含图像的页，并沿用原物理页码。
     """
 
     if not file_bytes:
@@ -79,26 +81,40 @@ def extract_pdf_text(
                 message="PDF 中没有可读取的页面。",
             )
 
-        processed_pages = min(page_count, max_pages)
+        page_limit = min(page_count, max_pages)
+        processed_pages = 0
         text_parts: list[str] = []
         page_texts: list[PDFPageText] = []
         used_chars = 0
         truncated = page_count > max_pages
+        engine = None
+        ocr_pages = []
+        ocr_error = ""
 
-        for page_index in range(processed_pages):
-            page_text = document.load_page(page_index).get_text("text").strip()
-            if not page_text:
-                continue
-
-            remaining = max_chars - used_chars
-            if remaining <= 0:
-                truncated = True
-                break
-
+        for page_index in range(page_limit):
             prefix = f"\n\n--- 第 {page_index + 1} 页 ---\n"
+            remaining = max_chars - used_chars
             if remaining <= len(prefix):
                 truncated = True
                 break
+            page = document.load_page(page_index)
+            page_text = page.get_text("text").strip()
+            if use_ocr and not page_text and not ocr_error and page.get_images():
+                try:
+                    if engine is None:
+                        from rapidocr_onnxruntime import RapidOCR
+
+                        engine = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
+                    pixels = page.get_pixmap(dpi=160, alpha=False)
+                    lines, _ = engine(pixels.tobytes("png"))
+                    page_text = "\n".join(item[1] for item in (lines or ())).strip()
+                    if page_text:
+                        ocr_pages.append(page_index + 1)
+                except (ImportError, OSError, RuntimeError, ValueError) as exc:
+                    ocr_error = f" OCR 不可用：{exc}"
+            processed_pages += 1
+            if not page_text:
+                continue
 
             available_text = remaining - len(prefix)
             page_content = page_text[:available_text].strip()
@@ -119,7 +135,7 @@ def extract_pdf_text(
                 page_count=page_count,
                 processed_pages=processed_pages,
                 truncated=truncated,
-                message="PDF 可以打开，但没有提取到可复制文本，可能是扫描版文件。",
+                message="PDF 可以打开，但没有提取到可检索文本。" + ocr_error,
             )
 
         message = "文本提取完成。"
@@ -133,7 +149,8 @@ def extract_pdf_text(
             char_count=len(extracted_text),
             processed_pages=processed_pages,
             truncated=truncated,
-            message=message,
+            message=message + ocr_error,
+            ocr_pages=tuple(ocr_pages),
         )
     except Exception as exc:
         return PDFExtractionResult(

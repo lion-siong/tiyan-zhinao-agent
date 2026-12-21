@@ -9,6 +9,7 @@ PDF 的本地 RAG 知识库。
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -248,7 +249,7 @@ class LiteratureResearchAgent:
                 "tool_call_id": str(selected_call.get("id") or ""),
                 "name": "semantic_scholar_search",
                 "content": json.dumps(
-                    [paper.to_dict() for paper in papers],
+                    [{"reference_id": f"P{i}", **paper.to_dict()} for i, paper in enumerate(papers, 1)],
                     ensure_ascii=False,
                 ),
             }
@@ -257,30 +258,45 @@ class LiteratureResearchAgent:
             {
                 "role": "user",
                 "content": (
-                    "请只依据上面的工具结果写中文文献综述和研究现状。"
-                    "每个关键判断使用 [P1]、[P2] 标注论文，不得补造论文、"
-                    "DOI、期刊、页码或实验数据。摘要不足时明确写“证据不足”。"
-                    "请按“研究主题、研究现状、主要发现、局限与空白”组织。"
+                    'Select papers whose supplied abstract directly addresses the research question. '
+                    'Return only JSON like {"papers":["P1","P2"]}, using the exact paper IDs. '
+                    'If no abstract provides direct evidence, return {"papers":[]}. '
+                    'Do not write a prose review or use information beyond the tool results.'
                 ),
             }
         )
 
-        review = ""
         review_warning = ""
         try:
-            review_message = self.llm_service.chat_messages(
-                messages,
-                temperature=0.2,
+            review_message = self.llm_service.chat_messages(messages, temperature=0.2)
+            raw = _message_text(review_message).strip()
+            fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", raw, re.DOTALL)
+            selection = json.loads(fenced[1] if fenced else raw)
+            indices = selection.get("papers") if isinstance(selection, dict) else None
+            if isinstance(indices, list):
+                indices = [
+                    int(index[1:]) if isinstance(index, str) and re.fullmatch(r"P[1-9][0-9]?", index) else index
+                    for index in indices
+                ]
+            if (
+                not isinstance(indices, list)
+                or selection.keys() != {"papers"}
+                or any(
+                    type(index) is not int or not 1 <= index <= len(papers)
+                    for index in indices
+                )
+            ):
+                raise ValueError("模型没有返回有效的论文编号。")
+            selected = tuple(
+                index for index in dict.fromkeys(indices) if papers[index - 1].abstract.strip()
             )
-            review = _message_text(review_message)
-        except LLMConfigurationError as exc:
-            review_warning = f"综述生成调用失败，已使用规则整理：{exc}"
-
-        if not review:
+            review = (
+                _build_rule_based_review(papers, optimized_query, selected=selected)
+                if selected else "当前返回的公开摘要不足以支持研究结论。请查看真实题录或获取全文。"
+            )
+        except (LLMConfigurationError, ValueError, RecursionError) as exc:
+            review_warning = f"模型摘要筛选未完成，已展示规则整理的原始题录和摘要：{exc}"
             review = _build_rule_based_review(papers, optimized_query)
-            review_warning = review_warning or (
-                "模型未返回综述内容，已使用规则整理。"
-            )
         if review_warning:
             search_warnings.append(review_warning)
 
@@ -291,14 +307,14 @@ class LiteratureResearchAgent:
             review=review,
             references=references,
             mode=(
-                "大模型综述（公开元数据）"
+                "模型筛选 · 公开摘要原文"
                 if not review_warning
                 else "Function Calling + 规则整理"
             ),
             source=source,
             warnings=tuple(search_warnings),
             message=(
-                "综述只依据公开来源返回的元数据和摘要，"
+                "筛选结果展示公开来源返回的题录和摘要，"
                 "不能替代阅读论文全文。"
             ),
             report=self._report_payload,
@@ -411,11 +427,20 @@ class LiteratureResearchAgent:
         """调用统一多源编排器，聚合结果并保留各源状态报告。"""
 
         report = self.retriever.search(query, limit=limit)
-        self._last_candidates = report.candidates
+        # The retriever collects up to `limit` per source. Apply the user-facing
+        # total bound after merging, preferring titles that cover the query terms.
+        terms = set(re.findall(r"[a-z0-9]+|[\u4e00-\u9fff]+", query.casefold()))
+
+        def title_matches(candidate: CandidatePaper) -> int:
+            title = candidate.title.casefold()
+            words = set(re.findall(r"[a-z0-9]+", title))
+            return sum(term in words or (not term.isascii() and term in title) for term in terms)
+
+        self._last_candidates = tuple(sorted(report.candidates, key=title_matches, reverse=True)[:limit])
         self._report_payload = _report_to_payload(report)
         warnings.extend(report.warnings)
 
-        papers = tuple(_candidate_to_paper(c) for c in report.candidates)
+        papers = tuple(_candidate_to_paper(c) for c in self._last_candidates)
         success_sources = [
             source.source
             for source in report.sources
@@ -577,12 +602,16 @@ def _build_empty_review(query: str) -> str:
 def _build_rule_based_review(
     papers: tuple[SemanticScholarPaper, ...],
     query: str,
+    *,
+    selected: tuple[int, ...] | None = None,
 ) -> str:
-    """无模型时仅整理真实元数据和摘要，不推断摘要外结论。"""
+    """仅整理真实元数据和摘要，并保留题录的原始编号。"""
 
-    years = [paper.year for paper in papers if paper.year.isdigit()]
+    indices = selected if selected is not None else tuple(range(1, len(papers) + 1))
+    included = tuple(papers[index - 1] for index in indices)
+    years = [paper.year for paper in included if paper.year.isdigit()]
     venues = Counter(
-        paper.venue for paper in papers if paper.venue.strip()
+        paper.venue for paper in included if paper.venue.strip()
     )
     year_range = (
         f"{min(years)}-{max(years)}"
@@ -599,16 +628,16 @@ def _build_rule_based_review(
     )
 
     blocks = [
-        "## 研究现状概览（规则整理）",
+        "## 公开摘要（模型筛选）" if selected is not None else "## 研究现状概览（规则整理）",
         "",
         f"- 检索式：{query}",
-        f"- 纳入真实元数据：{len(papers)} 篇",
+        f"- 本节展示：{len(included)} 篇",
         f"- 年份范围：{year_range}",
         f"- 主要来源：{venue_text}",
         "",
         "## 逐篇摘要线索",
     ]
-    for index, paper in enumerate(papers, start=1):
+    for index, paper in zip(indices, included, strict=True):
         citation_line = "，".join(
             item
             for item in (

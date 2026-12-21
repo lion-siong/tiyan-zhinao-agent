@@ -277,6 +277,8 @@ def test_positive_and_non_significant_results_do_not_form_conflict(
     assert debate.conflicts == ()
     assert body.opposing_paper_ids == ()
     assert body.null_paper_ids == ("fixture-null",)
+    assert body.status == "未形成一致结果"
+    assert "1 篇报告正向结果" in body.conclusion
     assert "fixture-null" in body.inconclusive_paper_ids
     assert "未达统计显著" in body.conclusion
 

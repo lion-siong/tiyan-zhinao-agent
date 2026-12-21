@@ -13,7 +13,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from config import Settings, settings as default_settings
-from services.prompt_service import build_rag_system_prompt
+from services.prompt_service import (
+    ACADEMIC_TOOL_GUIDANCE,
+    ACADEMIC_WRITING_RULES,
+    build_rag_system_prompt,
+)
 
 
 class LLMConfigurationError(RuntimeError):
@@ -248,6 +252,7 @@ class LLMService:
             "你是体育科研方法助手。请用中文给出结构化、审慎的回答；"
             "不要编造文献、作者、数据或统计结果。需要证据时明确提示用户"
             "检索并核验真实数据库来源，并说明回答的局限性。"
+            f"\n{ACADEMIC_WRITING_RULES}\n{ACADEMIC_TOOL_GUIDANCE}"
         )
 
     @staticmethod

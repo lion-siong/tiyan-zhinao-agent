@@ -70,6 +70,7 @@ from researchmind.models import (
 )
 from researchmind.knowledge_map_ui import (
     render_knowledge_map_page,
+    render_obsidian_sync,
     render_knowledge_summary_page,
 )
 from researchmind.storage import ResearchMindStorageError
@@ -108,7 +109,7 @@ RESEARCHMIND_PAGES = (
     "论文智能阅读",
     "学术观点对比",
     "学术分歧分析",
-    "知识图谱",
+    "知识框架",
     "知识图谱总结",
     "AI 学习测评",
     "错题本",
@@ -116,7 +117,8 @@ RESEARCHMIND_PAGES = (
 )
 
 RESEARCHMIND_PAGE_ALIASES = {
-    "科研知识地图": "知识图谱",
+    "科研知识地图": "知识框架",
+    "知识图谱": "知识框架",
     "科研知识地图总结": "知识图谱总结",
 }
 
@@ -129,7 +131,7 @@ LIBRARY_MODE_LABELS = {
 LEGACY_READ_ONLY_PAGES = {
     "学术领域管理",
     "我的论文库",
-    "知识图谱",
+    "知识框架",
     "知识图谱总结",
 }
 
@@ -192,7 +194,7 @@ def render_researchmind_page(page: str) -> None:
         "论文智能阅读": _render_paper_reading,
         "学术观点对比": _render_viewpoint_comparison,
         "学术分歧分析": _render_debate_analysis,
-        "知识图谱": render_knowledge_map_page,
+        "知识框架": render_knowledge_map_page,
         "知识图谱总结": render_knowledge_summary_page,
         "AI 学习测评": _render_learning_assessment,
         "错题本": _render_wrong_answers,
@@ -787,6 +789,7 @@ def _render_library(
         "我的论文库",
         "检索、解析、筛选和维护当前专题的真实论文与证据。",
     )
+    render_obsidian_sync(workflow, key="library-obsidian-sync")
     operation_notice = st.session_state.pop(
         "researchmind_library_operation_notice",
         "",

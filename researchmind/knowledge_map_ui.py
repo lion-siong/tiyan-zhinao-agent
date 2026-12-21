@@ -40,7 +40,9 @@ from researchmind.analysis_status_ui import (
 )
 from researchmind.library_state import graph_fingerprint
 from researchmind.models import EvidenceRef, ResearchDomain
-from researchmind.storage import ResearchMindStore
+from researchmind.obsidian_library import framework_branches, sync_obsidian_vault, vault_path, vault_uri
+from researchmind.research_cycle import refresh_cycle
+from researchmind.storage import ResearchMindStorageError, ResearchMindStore
 from researchmind.workflow import (
     DEFAULT_DEBATE_TOPIC,
     ResearchMindWorkflow,
@@ -1340,6 +1342,7 @@ def _graph_edge_payload(edge: KnowledgeMapEdge) -> dict[str, Any]:
                 if edge.edge_kind
                 in {
                     "research_relation",
+                    "paper_citation",
                     "synthesis_relation",
                     "evidence_synthesis",
                 }
@@ -1347,6 +1350,24 @@ def _graph_edge_payload(edge: KnowledgeMapEdge) -> dict[str, Any]:
             )
         ],
     }
+
+
+def render_obsidian_sync(workflow: ResearchMindWorkflow, *, key: str) -> None:
+    root = vault_path()
+    with st.expander("Obsidian 论文库"):
+        st.caption(f"本地库 · {root}。导入或调整论文后，可同步全部分区和知识框架。")
+        if st.button("同步 Obsidian 论文与框架", key=key):
+            try:
+                with st.spinner("正在同步论文、PDF 和框架…"):
+                    records, pdfs = sync_obsidian_vault(workflow.config, root)
+                    if (root / "科研知识闭环.md").is_file():
+                        refresh_cycle(root)
+            except (OSError, ValueError, ResearchMindStorageError) as exc:
+                st.error(f"同步中断，可重试。{exc}")
+            else:
+                st.success(f"已同步 {records} 条论文记录和 {pdfs} 份去重 PDF。")
+        if (root / "体研智脑.md").is_file():
+            st.link_button("在 Obsidian 中打开", vault_uri(root))
 
 
 def render_knowledge_map_page(
@@ -1357,16 +1378,26 @@ def render_knowledge_map_page(
 
     _page_heading(
         "EVIDENCE KNOWLEDGE MAP",
-        "知识图谱",
-        "先看研究方向与核心主题，再按分支展开研究内容和真实论文证据。",
+        "知识框架",
+        "按研究主题、变量与证据展开论文。参考文献编号条目可匹配 DOI 或 arXiv 编号时，同时显示引用方向。",
     )
     state = render_analysis_update_status(
         workflow,
         domain,
         workflow.default_debate_topic,
         page_key="knowledge-map",
-        action_label="重新生成知识图谱",
+        action_label="更新知识框架",
     )
+    render_obsidian_sync(workflow, key="framework-obsidian-sync")
+    if workflow.read_only:
+        papers = workflow.store.list_papers(domain.domain_id)
+        st.subheader("旧库论文框架")
+        for category in dict.fromkeys(paper.category or "待分类" for paper in papers):
+            with st.expander(category):
+                for paper in papers:
+                    if (paper.category or "待分类") == category:
+                        st.write(paper.citation)
+        return
     try:
         knowledge_map = get_knowledge_map(workflow, domain)
     except Exception as exc:
@@ -1394,26 +1425,46 @@ def render_knowledge_map_page(
             title="当前研究范围证据为空",
         )
 
-    payload = build_graph_payload(knowledge_map)
-    try:
-        render_knowledge_graph_component(
-            payload,
-            key=f"researchmind-knowledge-map-{domain.domain_id}",
-            height=1_020,
-        )
-    except Exception as exc:
-        st.info(
-            "交互知识地图组件暂不可用，已回退为主题节点表。"
-            f"组件信息：{exc}"
-        )
-        _render_graph_fallback(knowledge_map)
+    st.subheader("研究主题与证据")
+    for theme, directions in framework_branches(knowledge_map):
+        with st.expander(f"{theme.label} · {len(directions)} 个研究方向"):
+            st.write(theme.description)
+            if not directions:
+                st.caption("当前没有可定位到原文证据的研究方向。")
+            for direction, variables in directions:
+                st.markdown(f"**{direction.label}**")
+                if variables:
+                    st.write("研究变量 · " + "、".join(node.label for node in variables))
+                for ref in direction.evidence[:3]:
+                    st.caption(f"{ref.document_title} · {ref.location_label}")
+                    st.text(ref.quote)
+    if st.checkbox("展开关系图"):
+        try:
+            render_knowledge_graph_component(
+                build_graph_payload(knowledge_map),
+                key=f"researchmind-knowledge-map-{domain.domain_id}",
+                height=1_020,
+            )
+        except Exception as exc:
+            st.info(f"交互图暂不可用。{exc}")
+            _render_graph_fallback(knowledge_map)
 
     st.caption(
-        "图谱只连接能够回指论文原文页码的关系。"
-        "研究方向、变量和变量关系均要求可定位的全文、摘要或明确题录证据。"
+        "研究方向和变量关系会标注全文页码、摘要或题录来源，并分别显示证据等级。"
         "关系颜色区分正向、负向、无显著和结果不一致；相关证据不会被自动"
         "解释为因果关系。"
     )
+    citations = [edge for edge in knowledge_map.edges if edge.edge_kind == "paper_citation"]
+    if citations:
+        titles = {paper.paper_id: paper.title for paper in knowledge_map.papers}
+        with st.expander(f"已核验的论文引用（{len(citations)} 条）"):
+            for edge in citations:
+                citing, cited = edge.paper_ids
+                st.write(f"{titles[citing]} → {titles[cited]}")
+                st.caption(edge.evidence[0].citation)
+                st.text(edge.evidence[0].quote)
+    else:
+        st.caption("当前图谱中暂无能凭 DOI 或 arXiv 编号核验的库内引用。")
     _render_graph_insights(knowledge_map)
     _render_theme_details(knowledge_map)
     _render_graph_findings_summary(knowledge_map)

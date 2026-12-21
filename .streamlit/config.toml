@@ -1,3 +1,6 @@
+[server]
+address = "127.0.0.1"
+
 [theme]
 font = "sans-serif"
 baseRadius = "0.7rem"

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -24,6 +25,7 @@ from researchmind.adolescent_topic import (
 )
 from researchmind.evidence_quality import evidence_quality_flags
 from researchmind.evidence_quality import RESEARCH_QUESTION_BY_ID
+from researchmind.literature_retrieval import normalize_doi
 from researchmind.models import (
     DebateAnalysis,
     EvidenceRef,
@@ -43,7 +45,7 @@ from researchmind.research_graph_taxonomy import (
 
 CORE_DIRECTION = CORE_RESEARCH_DIRECTION
 CORE_DIRECTION_ID = "core:direction"
-KNOWLEDGE_MAP_ENGINE_VERSION = "knowledge-map-v5"
+KNOWLEDGE_MAP_ENGINE_VERSION = "knowledge-map-v6"
 RETRIEVAL_SCOPE_NOTE = (
     "本报告仅归纳当前项目论文库中通过题名、摘要或研究对象原文确认属于"
     "青少年范围，并能定位到全文页码或明确题录摘要的论文。摘要级证据"
@@ -521,6 +523,10 @@ def build_knowledge_map(
         papers=papers_by_id,
         core_id=CORE_DIRECTION_ID,
     )
+    paper_nodes = {
+        node.paper_ids[0]: node.node_id for node in nodes if node.node_type == "论文"
+    }
+    edges.extend(_reference_citation_edges(paper_nodes, papers_by_id, evidence_by_id))
     deduplicated_edges = _deduplicate_edges(edges)
     graph_statistics = _graph_statistics(
         tuple(nodes),
@@ -587,6 +593,110 @@ def build_knowledge_map(
         graph_insights=graph_insights,
     )
 
+
+
+_REFERENCE_HEADING = re.compile(r"^[ \t]*(?:references|bibliography|参考文献)[ \t]*$", re.I | re.M)
+_NUMBERED_REFERENCE = re.compile(r"^\s*\[\d+\]", re.M)
+_REFERENCE_IDENTIFIER = re.compile(
+    r"10\.\d{4,9}/[-.\w;()/:]+|(?:arxiv\s*:\s*|arxiv\.org/(?:abs|pdf)/)(\d{4}\.\d{4,5})(?:v\d+)?\b",
+    re.I,
+)
+
+
+def _citation_identifiers(text: str) -> set[str]:
+    text = re.sub(r"[\u200b\u00ad]", "", text)
+    text = re.sub(r"(?<=[-/])[^\S\n]*\n\s*", "", text)
+    keys = set()
+    for result in _REFERENCE_IDENTIFIER.finditer(text):
+        key = f"10.48550/arxiv.{result[1]}" if result[1] else result[0].rstrip(".,;)").casefold()
+        keys.add(re.sub(r"^(10\.48550/arxiv\.\d{4}\.\d{4,5})v\d+$", r"\1", key))
+    return keys
+
+
+def _reference_citation_edges(
+    node_by_paper: Mapping[str, str],
+    papers: Mapping[str, KnowledgeMapPaper | PaperRecord],
+    evidence_by_paper: Mapping[str, tuple[EvidenceRef, ...]],
+    original_entries: Mapping[str, tuple[EvidenceRef, ...]] | None = None,
+) -> tuple[KnowledgeMapEdge, ...]:
+    """Resolve only unambiguous matches in original reference entries."""
+    from researchmind.pdf_references import normalize_reference_text
+
+    targets: dict[str, list[str]] = defaultdict(list)
+    for paper_id in node_by_paper:
+        paper = papers[paper_id]
+        identifiers = {normalize_doi(paper.doi)}
+        identifiers.update(_citation_identifiers(f"{paper.doi} {paper.source_url}"))
+        for identifier in identifiers - {""}:
+            targets[identifier].append(paper_id)
+
+    citations: list[KnowledgeMapEdge] = []
+    for paper_id, source_node in node_by_paper.items():
+        matched: set[str] = set()
+
+        def add(target_id, ref, origin):
+            if target_id == paper_id or target_id in matched:
+                return
+            matched.add(target_id)
+            citations.append(KnowledgeMapEdge(
+                edge_id=f"edge:cites:{paper_id}:{target_id}",
+                source_id=source_node,
+                target_id=node_by_paper[target_id],
+                relation="引用（引文条目指向被引论文）",
+                edge_kind="paper_citation",
+                evidence=(ref,),
+                paper_ids=(paper_id, target_id),
+                relation_origin=origin,
+            ))
+
+        if original_entries is not None:
+            for ref in original_entries.get(paper_id, ()):
+                keys = _citation_identifiers(ref.quote)
+                if keys:
+                    candidates = {target for key in keys for target in targets.get(key, ())}
+                    if len(candidates) == 1:
+                        add(next(iter(candidates)), ref, "参考文献标识符原文匹配")
+                    continue
+                text = f" {normalize_reference_text(ref.quote)} "
+                candidates = []
+                for target_id in node_by_paper:
+                    paper = papers[target_id]
+                    title = normalize_reference_text(paper.title)
+                    year = str(paper.year)
+                    if len(title) >= 16 and year.isdecimal() and f" {year} " in text and f" {title} " in text:
+                        candidates.append(target_id)
+                if len(candidates) == 1:
+                    add(candidates[0], ref, "参考文献完整题名与年份原文匹配")
+            continue
+
+        pages: dict[int, list[EvidenceRef]] = defaultdict(list)
+        for ref in evidence_by_paper.get(paper_id, ()):
+            if ref.source_type == "全文":
+                pages[ref.page_number].append(ref)
+        previous_reference_page = 0
+        for number, refs in sorted(pages.items()):
+            headings = [ref for ref in refs if _REFERENCE_HEADING.search(ref.quote)]
+            if headings:
+                # The heading fragment establishes a reference section. Other
+                # fragments on that page need a numbered entry of their own.
+                reference_fragments = headings + [ref for ref in refs if ref not in headings]
+            elif previous_reference_page and number == previous_reference_page + 1:
+                reference_fragments = refs
+            else:
+                continue
+            has_entries = False
+            for ref in reference_fragments:
+                heading = _REFERENCE_HEADING.search(ref.quote)
+                entries = _NUMBERED_REFERENCE.split(ref.quote[heading.end():] if heading else ref.quote)[1:]
+                has_entries |= bool(entries)
+                for entry in entries:
+                    for key in sorted(_citation_identifiers(entry)):
+                        target_ids = targets.get(key, ())
+                        if len(target_ids) == 1:
+                            add(target_ids[0], ref, "参考文献标识符原文匹配")
+            if headings or has_entries:
+                previous_reference_page = number
+    return tuple(citations)
 
 def build_markdown_report(knowledge_map: KnowledgeMap) -> str:
     """生成只包含真实入库论文和原文证据的 Markdown 分析报告。"""

@@ -13,7 +13,7 @@ from typing import Iterable
 
 INSUFFICIENT_EVIDENCE_TEXT = "证据不足，暂不能判断"
 AUTO_GRADE_DISCLAIMER = "自动质量初筛，非正式 GRADE 评价"
-ANALYSIS_ENGINE_VERSION = "evidence-synthesis-v5"
+ANALYSIS_ENGINE_VERSION = "evidence-synthesis-v7"
 
 BOILERPLATE_MARKERS = (
     "creative commons",
@@ -580,12 +580,23 @@ def classify_result_direction(
     """按具体研究问题判断保守结果方向，混合结果不强行归类。"""
 
     normalized = _normalize(text)
-    positive_hits = tuple(
-        marker for marker in question.benefit_terms if _normalize(marker) in normalized
-    )
-    adverse_hits = tuple(
-        marker for marker in question.adverse_terms if _normalize(marker) in normalized
-    )
+    def asserted(markers: tuple[str, ...]) -> tuple[str, ...]:
+        hits = []
+        for marker in markers:
+            for occurrence in re.finditer(re.escape(_normalize(marker)), normalized):
+                prior = normalized[:occurrence.start()]
+                if re.search(
+                    r"(?:\b(?:not|never|no)(?:\s+statistically)?(?:\s+significant(?:ly)?)?\s+"
+                    r"|(?:没有|并未|未见|未能|无|未|不)(?:明显|显著)?)$",
+                    prior,
+                ):
+                    continue
+                hits.append(marker)
+                break
+        return tuple(hits)
+
+    positive_hits = asserted(question.benefit_terms)
+    adverse_hits = asserted(question.adverse_terms)
     null_hits = tuple(
         marker
         for marker in (
@@ -597,6 +608,9 @@ def classify_result_direction(
             "无显著",
             "不显著",
             "没有显著",
+            "未显著",
+            "no statistically significant",
+            "not statistically significant",
             "无差异",
         )
         if marker in normalized
