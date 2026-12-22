@@ -141,6 +141,21 @@ def test_rag_answer_prompts_to_import_when_library_is_empty() -> None:
     assert "请先导入论文" in answer.message
 
 
+def test_evidence_page_can_query_one_chunk(signed_in_app) -> None:
+    app = signed_in_app
+    app.session_state["evidence_index"] = LocalEvidenceIndex(_evidence_chunks(1))
+    app.session_state["evidence_document_count"] = 1
+    app.selectbox(key="sidebar_navigation").set_value("文献证据问答").run()
+
+    assert not app.exception
+    assert not app.slider
+    app.text_area[0].set_value("体育训练")
+    next(button for button in app.button if button.label == "检索并回答").click().run()
+
+    assert not app.exception
+    assert any(heading.value == "检索到的证据来源" for heading in app.subheader)
+
+
 class _BrokenEvidenceIndex(LocalEvidenceIndex):
     def search(self, question: str, *, top_k: int = 5):
         raise RuntimeError("索引文件损坏")

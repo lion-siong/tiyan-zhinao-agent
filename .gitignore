@@ -82,6 +82,7 @@ video_assets/
 
 # 技术文档作为独立比赛材料保存，不进入 GitHub 代码仓库
 /docs/technical_document/
+/docs/体研智脑Agent_技术文档_*.md
 /技术文档.md
 /docs/history/old-submission-materials/
 

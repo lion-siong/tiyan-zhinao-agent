@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tools import prepare_submission
 from tools.prepare_submission import (
     INCLUDED_DIRECTORIES,
     IGNORED_NAMES,
@@ -65,3 +66,31 @@ def test_env_example_has_no_nonempty_secret_values() -> None:
     assert ".env" not in ROOT_FILES
     assert ".env" in IGNORED_NAMES
     assert "docs" in INCLUDED_DIRECTORIES
+
+
+def test_source_export_excludes_local_papers_and_technical_draft(tmp_path, monkeypatch) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    for name in ROOT_FILES:
+        (source / name).touch()
+    for name in INCLUDED_DIRECTORIES:
+        (source / name).mkdir()
+    for name in (
+        "docs/体研智脑Agent_技术文档_草稿.md",
+        "knowledge_base/pdfs/local-paper.pdf",
+        "knowledge_base/index/evidence_chunks.json",
+        "knowledge_base/manifest.json",
+        "knowledge_base/framework.json",
+        "knowledge_base/README.md",
+    ):
+        path = source / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+
+    output = tmp_path / "export"
+    monkeypatch.setattr(prepare_submission, "PROJECT_ROOT", source)
+    monkeypatch.setattr("sys.argv", ["prepare_submission", "--output", str(output)])
+
+    assert prepare_submission.main() == 0
+    assert list((output / "docs").iterdir()) == []
+    assert [path.name for path in (output / "knowledge_base").iterdir()] == ["README.md"]

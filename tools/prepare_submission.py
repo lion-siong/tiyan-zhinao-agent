@@ -72,7 +72,8 @@ def ignore_generated(directory: str, names: list[str]) -> set[str]:
         name
         for name in names
         if name in IGNORED_NAMES
-        or name.endswith((".pyc", ".pyo", ".log", ".sqlite", ".sqlite3"))
+        or name.endswith((".pyc", ".pyo", ".log", ".sqlite", ".sqlite3", ".pdf"))
+        or (name.startswith("体研智脑Agent_技术文档_") and name.endswith(".md"))
     }
     return ignored
 
@@ -112,8 +113,6 @@ def main() -> int:
 
     for name in (
         "knowledge_base/README.md",
-        "knowledge_base/manifest.json",
-        "knowledge_base/framework.json",
         "knowledge_base_adolescent/README.md",
         "data/README.md",
         "outputs/README.md",
@@ -125,26 +124,6 @@ def main() -> int:
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination)
         copied.append(destination)
-
-    public_pdf_dir = PROJECT_ROOT / "knowledge_base" / "pdfs"
-    if public_pdf_dir.is_dir():
-        destination = output / "knowledge_base" / "pdfs"
-        shutil.copytree(
-            public_pdf_dir,
-            destination,
-            ignore=ignore_generated,
-        )
-        copied.extend(path for path in destination.rglob("*") if path.is_file())
-
-    public_index_dir = PROJECT_ROOT / "knowledge_base" / "index"
-    if public_index_dir.is_dir():
-        destination = output / "knowledge_base" / "index"
-        shutil.copytree(
-            public_index_dir,
-            destination,
-            ignore=ignore_generated,
-        )
-        copied.extend(path for path in destination.rglob("*") if path.is_file())
 
     manifest = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

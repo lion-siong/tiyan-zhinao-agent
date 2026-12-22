@@ -2756,7 +2756,7 @@ def render_pdf_reader() -> None:
 
     st.markdown('<div class="section-label">LITERATURE READER</div>', unsafe_allow_html=True)
     st.title("PDF 文献阅读")
-    st.write("上传 PDF 后提取可复制文本；扫描版 PDF 暂不包含 OCR。")
+    st.write("上传 PDF 后提取文本层。扫描版可在「文献证据问答」中通过临时证据库进行离线 OCR。")
 
     uploaded = st.file_uploader("选择 PDF 文件", type=["pdf"])
     if uploaded is None:
@@ -2977,7 +2977,7 @@ def render_literature_framework() -> None:
 
     st.caption(
         "也可以把 PDF 直接放入 knowledge_base/pdfs，然后点击“扫描文献目录”。"
-        "扫描版 PDF 暂不支持 OCR。"
+        "扫描版可在「文献证据问答」中通过临时证据库进行离线 OCR。"
     )
 
 
@@ -3184,6 +3184,7 @@ def render_evidence_qa() -> None:
     with st.expander("上传自己的 PDF，建立临时证据库"):
         st.caption(
             "临时证据库只在当前浏览器会话中保留，使用 BM25 关键词检索。"
+            "无文本层的图像页会尝试离线 OCR。"
             "需要语义检索并长期保存时，请到“文献框架”页面导入。"
         )
         uploaded_files = st.file_uploader(
@@ -3303,16 +3304,16 @@ def render_evidence_qa() -> None:
             height=100,
         )
         max_retrieval_count = min(MAX_RETRIEVAL_COUNT, len(index.chunks))
-        default_retrieval_count = min(
-            normalize_retrieval_count(settings.rag_top_k),
-            max_retrieval_count,
-        )
-        top_k = st.slider(
-            "检索证据数量",
-            min_value=1,
-            max_value=max_retrieval_count,
-            value=default_retrieval_count,
-        )
+        if max_retrieval_count == 1:
+            top_k = 1
+            st.caption("当前证据库有 1 条证据可检索。")
+        else:
+            top_k = st.slider(
+                "检索证据数量",
+                min_value=1,
+                max_value=max_retrieval_count,
+                value=min(normalize_retrieval_count(settings.rag_top_k), max_retrieval_count),
+            )
         if isinstance(index, HybridEvidenceIndex):
             retrieval_labels = {
                 "混合检索": "hybrid",
