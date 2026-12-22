@@ -3,10 +3,8 @@
 本目录保存项目迭代过程中形成的评审、提交和 AI 协同开发记录，避免与
 当前运行代码和正式技术文档混在一起。
 
-- `prompt-history/`：AI 协同开发 Prompt、测试目标和结果记录，属于比赛要求的
-  开发过程材料。
-- `old-submission-materials/`：2026-11-16 旧版提交材料，仅供追溯。包含已被
-  当前技术文档取代的 PDF、DOCX、报告构建脚本和旧检查清单。
+- [Prompt 演进记录](prompt-history/README.md)包含历史阶段、12 月新增功能的真实指令节选、回归证据和运行时 Prompt 审计。
+- 11 月版验收记录留作版本追溯，国赛当前材料以[提交说明](../NATIONAL_SUBMISSION.md)为准。
 
 归档内容不代表当前系统状态。当前架构、功能和测试口径应以根目录
 `README.md` 与 `docs/ARCHITECTURE.md` 为准；完整技术文档作为独立比赛材料

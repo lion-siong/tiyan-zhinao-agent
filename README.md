@@ -9,6 +9,9 @@ PDF 页级证据、跨论文分析、学术争议、知识图谱、学习测评�
 > 2026 年第九届传智杯全国大学生数智创新与 AI 应用大赛
 > AI 大模型创新应用挑战赛（个人赛、大模型应用赛道）
 
+[Windows 安装](#6-windows-安装) · [启动与评审登录](#7-启动与评审登录) · [功能演示截图](#10-功能演示截图)
+
+2026 年第九届传智杯 AI 大模型创新应用挑战赛个人赛作品。评审材料见[国赛提交说明](docs/NATIONAL_SUBMISSION.md)和[Prompt 演进记录](docs/history/prompt-history/README.md)。
 
 ## 项目状态
 
@@ -185,7 +188,10 @@ flowchart TB
 | 文献证据问答 | 问题、top-k | BM25/语义/混合检索 | 带文件名和页码的回答 |
 | 论文智能阅读 | 当前论文库 | 十字段证据提取、质量过滤 | `PaperAnalysis` |
 | 学术争议分析 | 多篇论文 | 同题方向比较、方法差异 | 共识、争议、未决问题 |
-| 知识图谱 | 论文、分析、证据、综合 | 五层节点和关系 | 可交互科研图谱 |
+| 知识图谱 | 论文、分析、证据、综合 | 五层知识关系、证据节点聚焦与经核验的论文引用 | 可交互图谱和 PDF 页级溯源 |
+| 论文写作 | 主题、论点或待编辑原文 | 模型起草、语法纠错和中英互译 | 可编辑文稿与 Markdown 下载 |
+| 科研知识闭环 | 文献线索、摘录、研究问题或成果 | Obsidian 收件、科研卡整理、成果归档和复盘 | 本地科研笔记与下一步待办 |
+| 扫描 PDF 检索 | 无文本层的图像页 | 离线 OCR、按原页码切分和 BM25 检索 | 临时证据库与带页码的摘录 |
 | AI 学习测评 | 论文证据、错题、掌握度 | 五模块组卷 | 可追溯题目与评分 |
 | 个性辅导 | 答题记录 | 五维掌握度、薄弱标签 | 论文推荐与下一轮试题 |
 | 数据分析 | CSV/XLSX | 描述统计与直方图 | 表格和图表 |
@@ -196,14 +202,17 @@ flowchart TB
 ### 6.1 环境要求
 
 - Windows 10/11。
-- Python 3.11 或 3.12，当前验收版本为 3.12.16。
-- 可选：Zotero Desktop 7/10 本地 API。
+- Python 3.11 或 3.12，下方命令使用 Python 3.12。
+- 可选：同步个人文献库时使用已启用 Local API 的 Zotero Desktop。在桌面应用中打开科研笔记时使用 Obsidian。
 - 首次语义检索需要能下载 `multilingual-e5-small` 模型。
 
 ### 6.2 创建虚拟环境
 
+在 PowerShell 中执行以下命令。若已下载并解压 ZIP，直接进入含 `app.py` 的目录，从创建虚拟环境开始。
+
 ```powershell
-cd "<解压后的项目根目录>"
+git clone https://github.com/lion-siong/tiyan-zhinao-agent.git
+cd tiyan-zhinao-agent
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -215,7 +224,10 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 ```
 
-### 6.3 配置环境变量
+### 6.3 可选模型配置
+
+内置论文的科研证据图谱、本地 BM25 证据摘录和扫描 PDF 的离线 OCR 可直接体验。
+使用论文写作或 AI 整理科研卡时，在本机配置兼容模型。如果已有 `.env`，直接编辑现有文件。
 
 ```powershell
 Copy-Item .env.example .env
@@ -242,13 +254,17 @@ RAG_RETRIEVAL_MODE=hybrid
 Web API 写入模块存在于 `researchmind/zotero_service.py`，但当前比赛主流程只把
 Local API 读取/同步列为已验证功能。
 
-## 7. 启动
+## 7. 启动与评审登录
 
 ```powershell
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-默认地址：`http://localhost:8501`。
+1. 在本机浏览器打开 [http://127.0.0.1:8501](http://127.0.0.1:8501)。
+2. 首次运行时，填写参赛者单独提供的演示账号和密码，再输入一次确认密码，点击「创建账号并登录」。
+3. 同一项目副本后续使用该账号登录。若参赛者提供了演示账号文件，可在首次启动前将其放入新副本的 `data/local_account.sqlite3`，启动后直接登录。
+
+登录后可打开「文献框架」查看 12 篇样例论文的科研证据图谱，或进入「文献证据问答」，通过 BM25 检索原文摘录。
 
 数据库和目录在首次运行工作流时初始化；已有数据库会自动执行增量列迁移，不重建
 或覆盖论文数据。
@@ -277,6 +293,8 @@ New-Item -ItemType Directory -Force C:\tmp\researchmind-tests
 
 当前测试覆盖文献接口、五源回退、PDF、证据、检索、删除、备份、争议、知识图谱、
 论文写作、科研知识闭环、学习测评、页面加载与安全审计。
+
+国赛发布提交 `de2ef04` 的完整仓库测试结果为 215 项通过，包含单条证据检索的回归测试。
 
 ## 9. 项目目录
 
@@ -320,8 +338,6 @@ demo/
 
 首次启动可创建本机账号。登录后可从新版首页直接进入科研工作台、论文库和写作。
 
-评审老师从 GitHub 克隆后，首次打开应用时填写参赛者提供的演示账号和密码，点击「创建账号并登录」。之后在同一项目副本使用该账号登录。
-
 ![本机登录和首次创建账号](assets/screenshots/2026-12-login.png)
 
 ![新版首页](assets/screenshots/2026-12-home.png)
@@ -354,16 +370,16 @@ demo/
 
 ## 11. 工程与安全
 
-生成参赛源码暂存目录。暂存目录包含源码、公开文档和界面截图，论文 PDF、论文清单和派生证据由评审环境按需导入或重建。
+生成参赛源码暂存目录。暂存目录包含源码、公开文档和界面截图，适合源码审阅。演示随附论文、运行完整测试时，请使用 GitHub 仓库副本，其中包含样例论文和索引。
 
 ```powershell
 .\.venv\Scripts\python.exe -m tools.prepare_submission `
-  --output .\build\competition-source-20261116
+  --output .\build\competition-source
 ```
 
 ```powershell
 .\.venv\Scripts\python.exe -m tools.security_audit `
-  .\build\competition-source-20261116 --json
+  .\build\competition-source --json
 ```
 
 审计会阻断 `.env`、数据库、日志、私钥和浏览器资料，并提示 PDF、Chroma 和论文
@@ -395,7 +411,7 @@ demo/
 - [API 与核心接口](docs/API.md)
 - [功能说明](docs/FUNCTIONALITY.md)
 - [代码库审查报告](docs/CODEBASE_AUDIT_REPORT.md)
-- [最终验收报告](docs/FINAL_ACCEPTANCE_REPORT.md)
+- [11 月版验收报告](docs/FINAL_ACCEPTANCE_REPORT.md)
 - [比赛提交检查清单](docs/COMPETITION_SUBMISSION_CHECKLIST.md)
 - [开发过程、Prompt 与历史评审材料](docs/history/README.md)
 - [演示说明](demo/README.md)
