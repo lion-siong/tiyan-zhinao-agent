@@ -282,6 +282,30 @@ def test_positive_and_non_significant_results_do_not_form_conflict(
     assert "fixture-null" in body.inconclusive_paper_ids
     assert "未达统计显著" in body.conclusion
 
+    from streamlit.testing.v1 import AppTest
+
+    def render_chart(store, debate):
+        from types import SimpleNamespace
+
+        from researchmind.ui import _render_debate_chart
+
+        _render_debate_chart(SimpleNamespace(store=store), debate)
+
+    page = AppTest.from_function(render_chart, args=(store, debate)).run()
+    page.selectbox[0].select(body.question_id).run()
+
+    assert not page.exception
+    assert len(page.get("vega_lite_chart")) == 1
+    counts = page.dataframe[0].value.set_index("结果方向")
+    assert counts["论文数"].to_dict() == {
+        "正向结果": 1,
+        "明确负向": 0,
+        "未达显著": 1,
+        "混合结果": 0,
+        "方向未判定": 0,
+    }
+    assert counts.loc["未达显著", "论文"] == null.title
+
 
 def test_abstract_only_analysis_is_explicitly_labelled(tmp_path: Path) -> None:
     store = ResearchMindStore(tmp_path / "abstract.sqlite3")

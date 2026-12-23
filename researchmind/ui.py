@@ -2012,6 +2012,7 @@ def _render_debate_analysis(
     st.caption(
         f"{debate.analysis_mode} · {debate.coverage_note or '覆盖范围未记录'}"
     )
+    _render_debate_chart(workflow, debate)
     with st.container(border=True):
         st.markdown("**共识边界**")
         st.write(debate.consensus_summary)
@@ -2043,6 +2044,70 @@ def _render_debate_analysis(
         mime="application/json",
         icon=":material/download:",
     )
+
+
+def _render_debate_chart(workflow: ResearchMindWorkflow, debate: DebateAnalysis) -> None:
+    st.subheader("论文结果方向对比")
+    if not debate.question_syntheses:
+        st.info("当前记录没有按研究问题汇总的论文方向，可重新分析生成图表。")
+        return
+
+    questions = {item.question_id: item for item in debate.question_syntheses}
+    default_index = next(
+        (index for index, item in enumerate(questions.values()) if item.related_paper_count),
+        0,
+    )
+    selected = st.selectbox(
+        "选择研究问题",
+        options=tuple(questions),
+        index=default_index,
+        format_func=lambda question_id: questions[question_id].label,
+        key="researchmind_debate_chart_question",
+    )
+    synthesis = questions[selected]
+    st.caption(f"{synthesis.question}　·　{synthesis.status}")
+
+    classified = {
+        "正向结果": set(synthesis.supporting_paper_ids),
+        "明确负向": set(synthesis.negative_paper_ids),
+        "未达显著": set(synthesis.null_paper_ids),
+        "混合结果": set(synthesis.mixed_paper_ids),
+    }
+    assigned = set().union(*classified.values())
+    groups = {
+        **classified,
+        "方向未判定": (
+            set(synthesis.inconclusive_paper_ids) | set(synthesis.opposing_paper_ids)
+        ) - assigned,
+    }
+    counts = pd.DataFrame(
+        {"结果方向": list(groups), "论文数": [len(ids) for ids in groups.values()]}
+    )
+    if counts["论文数"].sum():
+        st.bar_chart(
+            counts,
+            x="结果方向",
+            y="论文数",
+            sort=False,
+            horizontal=True,
+            height=235,
+            alt="当前研究问题各类结果方向的论文数量",
+        )
+    else:
+        st.info("当前问题尚无可计入图表的论文。")
+    st.caption("按当前问题统计论文数量。柱长表示篇数，不能据此推断效应强弱。未达显著单独统计。")
+    if synthesis.outcome_measures:
+        st.caption("比较指标：" + "、".join(synthesis.outcome_measures))
+
+    with st.expander("查看各方向的论文与代表性证据"):
+        st.dataframe(
+            counts.assign(论文=["、".join(_paper_titles(workflow, sorted(ids))) for ids in groups.values()]),
+            hide_index=True,
+            width="stretch",
+            alt="结果方向、论文篇数及对应题名",
+        )
+        if synthesis.representative_evidence:
+            _render_evidence(synthesis.representative_evidence)
 
 
 def _render_knowledge_graph(
